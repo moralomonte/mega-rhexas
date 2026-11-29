@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Capture a PR screenshot of the A3 dashboard with realistic mid-run sample data."""
+"""Capture PR artifacts for the A3 Status dashboard (smooth telemetry demo)."""
 from __future__ import annotations
 
 import json
 import math
 import os
 import threading
+import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -67,6 +68,8 @@ DEMO = {
     },
 }
 
+ART = Path(os.environ.get("RHEXAS_DASH_ART", "/opt/cursor/artifacts"))
+
 
 def main() -> None:
     import tempfile
@@ -77,9 +80,14 @@ def main() -> None:
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{port}/"
-    out = Path(os.environ.get("RHEXAS_DASH_SHOT", "/opt/cursor/artifacts/dashboard-a3-shell.png"))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    mission = {"ok": True, "percent_units": 3.8, "units_verified": 126, "units_total": 3312, "scope_note": "Enrolled sectors only."}
+    ART.mkdir(parents=True, exist_ok=True)
+    mission = {
+        "ok": True,
+        "percent_units": 3.8,
+        "units_verified": 126,
+        "units_total": 3312,
+        "scope_note": "Enrolled sectors only.",
+    }
     catalog = {
         "sectors": [
             {
@@ -88,17 +96,19 @@ def main() -> None:
             }
         ]
     }
-    history = [
-        {"cpu": 28 + 12 * math.sin(i / 7), "dn": 1.02e6 + 0.35e6 * math.sin(i / 5), "up": 12000 + 8000 * math.cos(i / 4)}
-        for i in range(72)
-    ]
-    tick = {"i": 0}
+    t0 = time.time()
+    state = {"stage": "searching"}
 
     def status(route):
-        i = min(tick["i"], len(history) - 1)
-        tick["i"] += 1
-        row = history[i]
+        elapsed = time.time() - t0
+        i = int(elapsed * 4)
+        row = {
+            "cpu": 28 + 12 * math.sin(i / 7),
+            "dn": 1.02e6 + 0.35e6 * math.sin(i / 5),
+            "up": 12000 + 8000 * math.cos(i / 4),
+        }
         payload = json.loads(json.dumps(DEMO))
+        payload["batch"]["stage"] = state["stage"]
         payload["resources"]["cpu_percent"] = round(row["cpu"], 1)
         payload["resources"]["net_recv_bps"] = row["dn"]
         payload["resources"]["net_sent_bps"] = row["up"]
@@ -112,7 +122,8 @@ def main() -> None:
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
-            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            ctx = browser.new_context(viewport={"width": 1280, "height": 900}, record_video_dir=str(ART))
+            page = ctx.new_page()
             page.route("**/api/status", status)
             page.route(
                 "**/api/mission/progress",
@@ -124,14 +135,40 @@ def main() -> None:
             )
             page.goto(url, wait_until="domcontentloaded")
             page.wait_for_function("() => document.getElementById('sector').textContent === '83'", timeout=10000)
-            page.evaluate("clearInterval(window.__pollTimer)")
-            for i in range(72):
-                page.evaluate("poll()")
-                if i % 8 == 0:
-                    page.wait_for_timeout(20)
-            page.screenshot(path=str(out), full_page=True)
+            page.wait_for_timeout(2600)
+            searching = ART / "status-searching-smooth.png"
+            page.screenshot(path=str(searching), full_page=True)
+            spin = page.evaluate("() => document.querySelector('.brand img')?.classList.contains('spin')")
+            metrics = page.evaluate("() => window.__dashMetrics()")
+            state["stage"] = "waiting"
+            page.wait_for_timeout(900)
+            idle = ART / "status-idle-logo-still.png"
+            page.screenshot(path=str(idle), full_page=True)
+            spin_idle = page.evaluate("() => document.querySelector('.brand img')?.classList.contains('spin')")
+            metrics_path = ART / "status-dash-metrics.json"
+            metrics_path.write_text(
+                json.dumps(
+                    {
+                        **metrics,
+                        "logo_spin_while_searching": spin,
+                        "logo_spin_while_idle": spin_idle,
+                        "note": "Playwright mock /api/status; worker sampling not exercised.",
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            video_src = page.video.path() if page.video else None
+            ctx.close()
             browser.close()
-        print(out)
+            if video_src:
+                final = ART / "status-telemetry-smooth.webm"
+                Path(video_src).replace(final)
+                print(final)
+        print(searching)
+        print(idle)
+        print(metrics_path)
     finally:
         httpd.dashboard_stop.set()
         httpd.shutdown()

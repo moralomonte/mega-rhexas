@@ -1040,12 +1040,13 @@ def _sample_machine(cache: Path) -> tuple[int, float | None, float | None, float
     """Cache size, CPU, and network throughput.
 
     The directory walk is a few times a minute. CPU and byte counters refresh
-    about once a second so a 1–2 s dashboard poll can draw a rate.
+    about four times a second so the status page can poll at ~250 ms without
+    stale telemetry.
     """
     now = time.time()
     key = str(cache)
     same = _SAMPLE["path"] == key
-    if same and now - float(_SAMPLE["at"]) < 1.0:
+    if same and now - float(_SAMPLE["at"]) < 0.35:
         return (
             int(_SAMPLE["cache_bytes"]),
             _SAMPLE["cpu_percent"],
@@ -1075,7 +1076,7 @@ def _sample_machine(cache: Path) -> tuple[int, float | None, float | None, float
     recv_bps = sent_bps = None
     if recv is not None and same and _SAMPLE["net_recv"] is not None:
         dt = now - float(_SAMPLE["at"])
-        if dt >= 0.4:
+        if dt >= 0.25:
             recv_bps = max(0.0, (recv - int(_SAMPLE["net_recv"])) / dt)
             sent_bps = max(0.0, (sent - int(_SAMPLE["net_sent"])) / dt)
         else:

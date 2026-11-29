@@ -334,7 +334,11 @@ def test_dashboard_endpoints_return_json_and_hide_the_token(tmp_path):
         assert ctype.startswith("text/html")
         text = page.decode("utf-8")
         assert "candidates, unverified" in text
-        assert "setInterval(poll, 1500)" in text
+        assert "setInterval(poll, POLL_MS)" in text
+        assert "POLL_MS=250" in text
+        assert "requestAnimationFrame(frameLoop)" in text
+        assert "animation:trspin 12s linear infinite" in text
+        assert "hue-rotate(349deg)" not in text
         assert "triskelion" in text
         assert "does not announce a discovery" in text.lower()
         assert secret not in page
@@ -443,7 +447,8 @@ def test_page_is_the_fixed_shell():
     assert 'id="panel-telemetry"' in text and 'id="panel-board"' in text
     assert "MEGA RHEXAS" in text and "MISSION CONTROL" in text
     assert "SESSION SPARKLINE" in text
-    assert "requestAnimationFrame" not in text
+    assert "requestAnimationFrame(frameLoop)" in text
+    assert "POLL_MS=250" in text
     assert "getImageData" not in text
     assert "EventSource" not in text
     assert "classList.contains(\"plot\")" in text or "classList.contains('plot')" in text
@@ -696,3 +701,41 @@ def test_aperture_from_disk_and_sky_cutout_cache(tmp_path):
     )
     assert timed["offline"] is True
     assert "offline or timed out" in timed["note"]
+
+
+def test_sample_machine_refreshes_faster_than_one_second(tmp_path, monkeypatch):
+    """Status telemetry cache (~350 ms) matches the 250 ms dashboard poll."""
+    import rhexas.worker.live as live
+
+    live._SAMPLE.update(
+        path=str(tmp_path),
+        at=1000.0,
+        walk_at=1000.0,
+        cache_bytes=12,
+        cpu_percent=9.0,
+        net_recv=5000,
+        net_sent=6000,
+        net_recv_bps=1000.0,
+        net_sent_bps=200.0,
+    )
+    clock = iter([1000.15, 1000.4])
+
+    def tick():
+        return next(clock)
+
+    monkeypatch.setattr(live.time, "time", tick)
+
+    class _Counters:
+        bytes_recv = 5200
+        bytes_sent = 6100
+
+    monkeypatch.setattr("psutil.cpu_percent", lambda interval=None: 31.0)
+    monkeypatch.setattr("psutil.net_io_counters", lambda: _Counters())
+
+    _, cpu_cached, _, _ = live._sample_machine(tmp_path)
+    assert cpu_cached == pytest.approx(9.0)
+
+    _, cpu_fresh, recv_bps, _ = live._sample_machine(tmp_path)
+    assert cpu_fresh == pytest.approx(31.0)
+    assert recv_bps is not None
+    assert recv_bps >= 0.0
