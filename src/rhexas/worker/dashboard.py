@@ -10,13 +10,25 @@ import json
 import os
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .images import cutout_jpeg, resolve_pixels
-from .live import LOG_NAME, PACE_MODES, Store, load_star, read_log_tail, redact, sky_for, snapshot
+from .live import (
+    LOG_NAME,
+    PACE_MODES,
+    Store,
+    load_star,
+    read_live_batch,
+    read_log_tail,
+    redact,
+    sky_for,
+    snapshot,
+    status_snapshot,
+)
 from .present import (
     cycle_star,
     fresh_logs,
@@ -162,11 +174,31 @@ class DashboardHooks:
         self.coordinator_client = coordinator_client
 
 
+class SharedSnapshot:
+    """One full snapshot build at a time; readers share the result briefly."""
+
+    def __init__(self, *, max_age: float = 0.45):
+        self._lock = threading.Lock()
+        self._snap: dict | None = None
+        self._at = 0.0
+        self._max_age = max_age
+
+    def get(self, cache: Path, fallback: dict | None) -> dict:
+        now = time.time()
+        with self._lock:
+            if self._snap is not None and now - self._at < self._max_age:
+                return self._snap
+            self._snap = snapshot(cache, fallback=fallback)
+            self._at = time.time()
+            return self._snap
+
+
 def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | None = None):
     cache = Path(cache)
     fallback = dict(fallback or {})
     services = services or DashboardHooks()
     vetting_on = bool(fallback.get("vetting_enabled"))
+    shared_snap = SharedSnapshot()
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -391,8 +423,12 @@ def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | 
                     payload = board.snapshot()
                 self._json(200, payload)
                 return
-            if path in ("/api/state", "/api/status"):
-                body = dumps_safe(snapshot(cache, fallback=fallback))
+            if path == "/api/status":
+                body = dumps_safe(status_snapshot(cache, fallback=fallback))
+                self._send(200, body, "application/json; charset=utf-8")
+                return
+            if path == "/api/state":
+                body = dumps_safe(shared_snap.get(cache, fallback))
                 self._send(200, body, "application/json; charset=utf-8")
                 return
             if path == "/api/mission/progress":
@@ -418,13 +454,14 @@ def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | 
                 self._json(200, self._retention())
                 return
             if path == "/api/sectors":
-                body = dumps_safe(sectors_payload(snapshot(cache, fallback=fallback), self.server.server_address[1]))
+                snap = shared_snap.get(cache, fallback)
+                body = dumps_safe(sectors_payload(snap, self.server.server_address[1]))
                 self._send(200, body, "application/json; charset=utf-8")
                 return
             if path == "/api/batches/catalog":
                 from .batch_index import catalog
-                snap = snapshot(cache, fallback=fallback)
-                self._json(200, catalog(cache, snap))
+
+                self._json(200, catalog(cache, live_batch=read_live_batch(cache)))
                 return
             if path == "/api/batches/view":
                 from .batch_index import unit_view
@@ -433,7 +470,7 @@ def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | 
                 if sector is None or unit is None:
                     self._json(400, {"error": "sector and unit are required"})
                     return
-                snap = snapshot(cache, fallback=fallback)
+                snap = shared_snap.get(cache, fallback)
                 self._json(200, unit_view(cache, sector, unit, snap=snap))
                 return
             if path == "/api/vetting":
@@ -464,7 +501,7 @@ def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | 
                     tic_i = int(tic)
                 except ValueError:
                     tic_i = 0
-                body = dumps_safe(resolve_pixels(cache, snapshot(cache, fallback=fallback), tic_i))
+                body = dumps_safe(resolve_pixels(cache, shared_snap.get(cache, fallback), tic_i))
                 self._send(200, body, "application/json; charset=utf-8")
                 return
             if path == "/api/cutout":
@@ -655,8 +692,7 @@ def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | 
             scope = str((query.get("scope") or ["sector"])[0] or "sector").lower()
             sector = None if scope == "all" else self._query_int(query, "sector")
             if scope != "all" and sector is None:
-                snap = snapshot(cache, fallback=fallback)
-                batch = snap.get("batch") if isinstance(snap.get("batch"), dict) else {}
+                batch = read_live_batch(cache)
                 try:
                     sector = int(batch.get("sector") or 0) or None
                 except (TypeError, ValueError):
@@ -697,7 +733,7 @@ def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | 
             seen = {}
             while True:
                 try:
-                    snap = snapshot(cache, fallback=fallback)
+                    snap = shared_snap.get(cache, fallback)
                     if not sent_snapshot:
                         # The snapshot stays the first event so existing clients can poll one JSON object.
                         self.wfile.write(b"data: " + dumps_safe(snap) + b"\n\n")

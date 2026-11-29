@@ -897,8 +897,8 @@ def _batch_stage(batch: dict) -> str:
     return stages.get(str((batch or {}).get("stage") or "").lower(), "Starting")
 
 
-def _read_db(path: Path) -> dict:
-    from .records import candidate_stats, latest_display, sky_rev, store_stats, table_ready
+def _read_db(path: Path, *, light: bool = False) -> dict:
+    from .records import candidate_stats, latest_display, latest_pointer, sky_rev, store_stats, table_ready
 
     empty = {
         "kv": {}, "candidates": [], "current": None, "stats": {"rows": 0, "new": 0, "known": 0},
@@ -915,6 +915,17 @@ def _read_db(path: Path) -> dict:
             except json.JSONDecodeError:
                 continue
         names = {row[1] for row in conn.execute("PRAGMA table_info(candidates)")}
+        stats = candidate_stats(conn) if names else {"rows": 0, "new": 0, "known": 0}
+        if light:
+            current = latest_pointer(conn)
+            return {
+                "kv": kv,
+                "candidates": [],
+                "current": current,
+                "stats": stats,
+                "store": {},
+                "sky_rev": "0:0",
+            }
         candidates = []
         if names:
             status_sql = "status" if "status" in names else "NULL AS status"
@@ -953,10 +964,32 @@ def _read_db(path: Path) -> dict:
             "kv": kv,
             "candidates": candidates,
             "current": current,
-            "stats": candidate_stats(conn) if names else {"rows": 0, "new": 0, "known": 0},
+            "stats": stats,
             "store": store_stats(conn),
             "sky_rev": sky_rev(conn),
         }
+    finally:
+        conn.close()
+
+
+def read_live_batch(cache: Path) -> dict:
+    """Current batch row from kv only. For catalog and other cheap endpoints."""
+    cache = Path(cache)
+    path = cache / DB_NAME
+    if not path.is_file():
+        return {}
+    try:
+        conn = _connect(path, write=False)
+    except sqlite3.Error:
+        return {}
+    try:
+        row = conn.execute("SELECT value FROM kv WHERE key='batch'").fetchone()
+        if row is None:
+            return {}
+        payload = json.loads(row["value"])
+        return payload if isinstance(payload, dict) else {}
+    except (json.JSONDecodeError, TypeError):
+        return {}
     finally:
         conn.close()
 
@@ -1217,6 +1250,96 @@ def snapshot(cache: Path, *, fallback: dict | None = None) -> dict:
         "hist": kv.get("hist") if isinstance(kv.get("hist"), dict) else None,
         "sky": [],
         "views": {},
+    }
+    return scrub(payload)
+
+
+def status_snapshot(cache: Path, *, fallback: dict | None = None) -> dict:
+    """Telemetry for ``/api/status`` without candidate curves or log tails."""
+    cache = Path(cache)
+    fallback = fallback or {}
+    try:
+        loaded = _read_db(cache / DB_NAME, light=True)
+    except sqlite3.Error:
+        loaded = {}
+    kv = loaded.get("kv") if isinstance(loaded.get("kv"), dict) else {}
+    worker = kv.get("worker") if isinstance(kv.get("worker"), dict) else {}
+    batch = kv.get("batch") if isinstance(kv.get("batch"), dict) else None
+    nxt = kv.get("next") if isinstance(kv.get("next"), dict) else None
+    current = loaded.get("current") if isinstance(loaded.get("current"), dict) else None
+    processing = kv.get("processing") if isinstance(kv.get("processing"), dict) else None
+    from .records import pointer
+
+    display = pointer(current)
+    life = dict(_EMPTY_LIFE)
+    if isinstance(kv.get("lifetime"), dict):
+        for key in _EMPTY_LIFE:
+            try:
+                life[key] = int(kv["lifetime"].get(key) or 0)
+            except (TypeError, ValueError):
+                life[key] = 0
+    connection = kv.get("connection") if isinstance(kv.get("connection"), dict) else {
+        "ok": None, "detail": "no worker state yet", "at": None,
+    }
+    control = kv.get("control") if isinstance(kv.get("control"), dict) else {}
+    user_paused = bool(control.get("user_paused"))
+    holding = bool(control.get("holding")) and user_paused
+    cache_bytes, cpu, recv_bps, sent_bps = _sample_machine(cache)
+    try:
+        from .retention import usage as processed_usage
+        configured_limit = fallback.get("processed_limit_gb")
+        try:
+            configured_limit = float(configured_limit) if configured_limit is not None else None
+        except (TypeError, ValueError):
+            configured_limit = None
+        processed = processed_usage(cache, configured_limit)
+    except Exception:
+        processed = {"bytes": 0, "limit_gb": 20.0, "limit_bytes": 20_000_000_000, "sectors": []}
+    max_gb = worker.get("max_cache_gb", fallback.get("max_cache_gb"))
+    try:
+        max_gb = float(max_gb) if max_gb is not None else None
+    except (TypeError, ValueError):
+        max_gb = None
+    star_min = {"tic": int(current["tic"])} if isinstance(current, dict) and current.get("tic") is not None else None
+    payload = {
+        "version": 1,
+        "app_version": __version__,
+        "label": CANDIDATE_LABEL,
+        "updated": time.time(),
+        "batch": batch,
+        "next": nxt,
+        "current_star": star_min,
+        "display": display,
+        "processing": processing,
+        "candidate_stats": loaded.get("stats") if isinstance(loaded.get("stats"), dict) else {"rows": 0, "new": 0, "known": 0},
+        "lifetime": life,
+        "connection": {
+            "ok": connection.get("ok"),
+            "kind": connection.get("kind"),
+            "detail": redact(str(connection.get("detail") or ""))[:160],
+            "at": connection.get("at"),
+            "url": public_coordinator_url(
+                str(worker.get("coordinator_url") or fallback.get("coordinator_url") or "")
+            ),
+        },
+        "resources": {
+            "procs": worker.get("procs", fallback.get("procs")),
+            "threads": worker.get("threads", fallback.get("threads")),
+            "priority": worker.get("priority", fallback.get("priority")),
+            "max_cache_gb": max_gb,
+            "cache_bytes": cache_bytes,
+            "cpu_percent": cpu,
+            "net_recv_bps": recv_bps,
+            "net_sent_bps": sent_bps,
+            "processed": processed,
+            "pid": worker.get("pid") or 0,
+            "worker_alive": _worker_alive(worker.get("pid")),
+            "mode": worker.get("mode") if worker.get("mode") in PACE_MODES else "live",
+            "paused": False,
+            "user_paused": user_paused,
+            "holding": holding,
+            "pause": pause_view(user_paused, holding),
+        },
     }
     return scrub(payload)
 

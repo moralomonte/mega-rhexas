@@ -109,8 +109,8 @@ class DashboardConfig:
 class DesktopConfig:
     """Installed ``rhexas desktop`` app. Pipeline commands ignore this block."""
 
-    # Open the local dashboard in an Edge/Chrome --app= window instead of a tab.
-    app_window: bool = True
+    # When true, open the dashboard in an Edge/Chrome --app= window instead of a tab.
+    app_window: bool = False
 
 
 @dataclass(frozen=True)

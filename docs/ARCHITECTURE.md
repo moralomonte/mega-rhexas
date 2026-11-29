@@ -54,8 +54,10 @@ page itself was not rewritten in this phase.
    check reissues the unit (generation bumps, verdict `disagreed`). Candidate
    rows are not inserted. The result row stays, so a later `reverify` can
    check it again without deleting anything.
-6. The local dashboard polls `GET /api/status` about every 1.5 seconds and
-   draws CPU, network, worker state, and disk from that one payload.
+6. The Status page polls `GET /api/status` on a short cadence (about four times
+   per second) with at most one request in flight. That endpoint returns a light
+   telemetry blob (batch, pause, CPU, network, processed bytes, counts). Richer
+   state, including candidate curves, stays on `GET /api/state`.
 
 `Store.copies_required` is always 1. A `coord.toml` that still says
 `copies_required = 2` loads, and the process still checks one upload. The
@@ -105,7 +107,8 @@ substitutes `__APP_VERSION__` with the package version, and asset URLs carry
 | GET | `/sectors` | Holdings, download-ahead sectors, processed limit, per-sector delete. |
 | GET | `/vetting` | Existing vetting page. |
 | GET | `/batches`, `/discoveries`, `/candidates` | Placeholders for later phases. |
-| GET | `/api/status` | One snapshot: batch, pause, CPU, network, processed bytes. |
+| GET | `/api/status` | Light telemetry: batch, pause, CPU, network, processed bytes, board counts. |
+| GET | `/api/state` | Full snapshot for pages that need candidate curves and log tail. |
 | GET | `/events` | One-shot SSE kept so older clients still parse. The new page does not use it. |
 | POST | `/api/pause` | `{paused: bool}`. Same flag as the tray. |
 | POST | `/api/prefetch/sectors` | `{sectors:[…]}`. Empty means any sector. |

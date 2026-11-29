@@ -334,7 +334,7 @@ def test_dashboard_endpoints_return_json_and_hide_the_token(tmp_path):
         assert ctype.startswith("text/html")
         text = page.decode("utf-8")
         assert "candidates, unverified" in text
-        assert "setInterval(poll, POLL_MS)" in text
+        assert "pollBusy" in text and "schedulePoll" in text
         assert "POLL_MS=250" in text
         assert "requestAnimationFrame(frameLoop)" in text
         assert "animation:trspin 12s linear infinite" in text

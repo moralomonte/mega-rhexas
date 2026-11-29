@@ -225,7 +225,7 @@ const COL={cpu:"#e59a3a",netdn:"#6eafb8",netup:"#4f9d88",tick:"#2a2418"};
 const cpuH=[], downH=[], upH=[];
 const NET_DN_FULL=2*1024*1024;
 const NET_UP_FULL=100*1024;
-let booted=false, reloading=false, missionStamp=0, catalogStamp=0, sectorUnits={done:0,total:0};
+let booted=false, reloading=false, pollBusy=false, missionStamp=0, catalogStamp=0, sectorUnits={done:0,total:0};
 let missionFrac=0;
 let segAt=0, rafStarted=0, pollCount=0, frameCount=0, rafLoop=0;
 const segFrom={cpu:null,netDn:null,netUp:null,cpuF:null,netDnF:null,netUpF:null,procF:null,cacheF:null,batchF:null,sectorF:null,missionF:null,nextF:null};
@@ -647,17 +647,27 @@ async function pollMission(){
     });
   }catch(e){/* leave last */ }
 }
+function schedulePoll(){
+  window.clearTimeout(window.__pollTimer);
+  window.__pollTimer=window.setTimeout(poll, POLL_MS);
+}
 async function poll(){
+  if(pollBusy) return;
+  pollBusy=true;
   try{
     const res=await fetch("/api/status",{cache:"no-store"});
     if(!res.ok) return;
     const data=await res.json();
     pollCount++;
     paint(data);
-  const sector=data.batch&&data.batch.sector;
+    const sector=data.batch&&data.batch.sector;
     pollCatalog(sector);
     pollMission();
   }catch(e){/* status unavailable */ }
+  finally{
+    pollBusy=false;
+    schedulePoll();
+  }
 }
 $("run-switch").onclick=async()=>{
   const paused=$("run-switch").getAttribute("aria-checked")==="true";
@@ -688,7 +698,7 @@ fetch("/api/setup",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(data=>{
 }).catch(()=>{});
 poll();
 window.poll=poll;
-window.__pollTimer=setInterval(poll, POLL_MS);
+window.__pollBusy=()=>pollBusy;
 window.__dashMetrics=()=>{
   const sec=rafStarted?(performance.now()-rafStarted)/1000:0;
   return {poll_ms:POLL_MS,polls:pollCount,frames:frameCount,draw_hz:sec>0?Math.round(frameCount/sec):0,poll_hz:sec>0?+(pollCount/sec).toFixed(2):0};

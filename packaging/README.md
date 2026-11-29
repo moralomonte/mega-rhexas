@@ -1,7 +1,9 @@
 # Packaging
 
 `rhexas desktop` is the app. It starts the worker with the local dashboard,
-opens that page, and shows the tray icon.
+opens that page in a normal browser tab, and shows the tray icon. Set
+``[desktop] app_window = true`` in ``rhexas.toml`` to open Edge/Chrome in
+``--app=`` mode instead (no DevTools tab chrome).
 
 Windows packages an embeddable CPython and `pip install ".[desktop]"` into a
 per-user Inno Setup installer (`packaging/windows`). That is a normal interpreter

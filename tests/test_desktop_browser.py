@@ -8,8 +8,15 @@ from rhexas.desktop.browser import open_dashboard
 from rhexas.desktop.paths import AppPaths
 
 
-def test_desktop_config_defaults_app_window_on(tmp_path):
+def test_desktop_config_defaults_app_window_off(tmp_path):
     cfg = default_config(tmp_path)
+    assert cfg.desktop.app_window is False
+
+
+def test_desktop_config_app_window_true_from_toml(tmp_path):
+    path = tmp_path / "rhexas.toml"
+    path.write_text("[desktop]\napp_window = true\n", encoding="utf-8")
+    cfg = load_config(path, environ={}, overrides={"root": tmp_path})
     assert cfg.desktop.app_window is True
 
 
@@ -95,5 +102,35 @@ def test_run_desktop_opens_via_app_launcher(tmp_path, monkeypatch):
     paths = AppPaths(tmp_path / "Mega Rhexas")
     paths.ensure()
     cfg = desktop_app.apply_desktop_defaults(default_config(tmp_path), paths)
+    desktop_app.run_desktop(cfg, open_browser=True, tray=False, paths=paths)
+    assert opened == [("http://127.0.0.1:4242/", False)]
+
+
+def test_run_desktop_respects_toml_app_window(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        "rhexas.desktop.app.launch_in_thread",
+        lambda *a, **k: "http://127.0.0.1:4242/",
+    )
+    monkeypatch.setattr(
+        "rhexas.desktop.app.open_dashboard",
+        lambda url, *, app_window: opened.append((url, app_window)) or True,
+    )
+    monkeypatch.setattr(desktop_app, "run_worker", lambda *a, **k: 0)
+    monkeypatch.setattr("rhexas.desktop.app._start_tray", lambda *a, **k: None)
+    monkeypatch.setattr("rhexas.desktop.app.check_for_update", lambda v: None)
+
+    class _Gate:
+        def __init__(self, *a, **k):
+            self.ready = threading.Event()
+            self.ready.set()
+
+    monkeypatch.setattr("rhexas.desktop.app.SetupGate", _Gate)
+    toml = tmp_path / "rhexas.toml"
+    toml.write_text("[desktop]\napp_window = true\n", encoding="utf-8")
+    paths = AppPaths(tmp_path / "Mega Rhexas")
+    paths.ensure()
+    cfg = load_config(toml, environ={}, overrides={"root": tmp_path})
+    cfg = desktop_app.apply_desktop_defaults(cfg, paths)
     desktop_app.run_desktop(cfg, open_browser=True, tray=False, paths=paths)
     assert opened == [("http://127.0.0.1:4242/", True)]

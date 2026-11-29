@@ -12,7 +12,7 @@ import webbrowser
 from pathlib import Path
 
 
-def open_dashboard(url: str, *, app_window: bool = True) -> bool:
+def open_dashboard(url: str, *, app_window: bool = False) -> bool:
     """Open ``url``. When ``app_window`` is true, try Edge/Chrome app mode first."""
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
         return False

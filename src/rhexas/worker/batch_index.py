@@ -149,11 +149,14 @@ def _rows_from_holdings(cache: Path) -> list[dict]:
     return load_units(cache)
 
 
-def catalog(cache: Path, snap: dict | None = None) -> dict:
+def catalog(cache: Path, snap: dict | None = None, *, live_batch: dict | None = None) -> dict:
     """Sectors and units this computer has seen, newest sector first."""
     cache = Path(cache)
-    snap = snap or {}
-    batch = snap.get("batch") if isinstance(snap.get("batch"), dict) else {}
+    if live_batch is not None:
+        batch = live_batch if isinstance(live_batch, dict) else {}
+    else:
+        snap = snap or {}
+        batch = snap.get("batch") if isinstance(snap.get("batch"), dict) else {}
     live_sector = int(batch.get("sector") or 0)
     live_unit = int(batch.get("unit_id") or 0)
     sectors: dict[int, dict] = {}

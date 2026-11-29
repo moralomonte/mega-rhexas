@@ -141,8 +141,8 @@ max_cache_gb = 20
 processed_limit_gb = 20
 
 [desktop]
-# Installed app only (`rhexas desktop`). Opens the dashboard in a dedicated
-# Edge or Chrome window instead of a normal browser tab.
+# Installed app only (`rhexas desktop`). Default is a normal browser tab; set
+# true to open Edge/Chrome in --app= mode (no DevTools tab chrome).
 app_window = true
 
 [review]
