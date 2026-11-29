@@ -576,6 +576,24 @@ def latest_display(conn, *, stage: str, now: float) -> dict | None:
     return public_from_row(row)
 
 
+def latest_pointer(conn) -> dict | None:
+    """TIC pointer for status polls without decoding star curves."""
+    if not table_ready(conn):
+        return None
+    row = conn.execute(
+        """SELECT tic, sector, unit, version FROM stars
+           ORDER BY finished_at DESC LIMIT 1"""
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "tic": int(row["tic"]),
+        "sector": int(row["sector"]),
+        "unit": int(row["unit"]),
+        "version": int(row["version"]),
+    }
+
+
 def pointer(record: dict | None) -> dict | None:
     if not isinstance(record, dict) or record.get("tic") is None:
         return None
