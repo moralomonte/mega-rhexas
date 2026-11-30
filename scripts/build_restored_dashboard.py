@@ -6,11 +6,15 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "scripts" / "dashboard-restore"
 OLD = ROOT / "dashboard" / "static" / "index.html"
-LAYOUT = Path("/home/ubuntu/.cursor/projects/agent-repos-mega-rhexas/uploads/layout_bd23.css")
-MOCK = Path("/home/ubuntu/.cursor/projects/agent-repos-mega-rhexas/uploads/mock_5721.css")
-HEX = Path("/home/ubuntu/.cursor/projects/agent-repos-mega-rhexas/uploads/hex_panel_0857.html")
 OUT = ROOT / "src" / "rhexas" / "worker" / "static" / "index.html"
+LAYOUT = ASSETS / "layout.css"
+MOCK = ASSETS / "mock.css"
+HEX = ASSETS / "hex_panel.html"
+
+# Committed worker/static/index.html is what the app serves. This script is optional
+# maintenance when dashboard/static/index.html changes; run it only after updating ASSETS.
 
 NA_OE = (
     '<div class="na"><b>Not in this build</b>'
@@ -46,7 +50,7 @@ function drawMiniLine(cv,series){const[x,w,h]=setup(cv);const pad={l:32,r:8,t:14
 function paintHexView(data){hexView=data;hexCells=data.tics||[];hexReplay=data.replay||[];hexLive=!!data.live;$('rp_scrub').max=String(Math.max(0,hexReplay.length-1));$('rp_scrub').value=String(hexIdx);$('rp_lbl').textContent=hexReplay.length?`${hexIdx} / ${hexReplay.length}`:'0 / 0';const g=data.graphs||{};drawHex(hexMask());drawMiniBars($('m_sde'),(g.sde_hist||{}).counts||[],[],'SDE');drawMiniBars($('m_per'),(g.period_hist||{}).counts||[],[],'period [d]');drawMiniScatter($('m_sc'),g.depth_period||[]);drawMiniLine($('m_tl'),g.processed_timeline||[]);}
 function hexMask(){if(hexPlaying||hexIdx>0){const cut=hexReplay.slice(0,hexIdx+(hexPlaying?0:1)),map={};cut.forEach(ev=>{map[ev.tic]=ev.state;});return map;}return hexLive?null:{};}
 async function loadHexView(){if(hexSector==null||hexUnit==null)return;const tok=++hexTok;const res=await fetch(`/api/batches/view?sector=${hexSector}&unit=${hexUnit}`,{cache:'no-store'});if(tok!==hexTok||!res.ok)return;paintHexView(await res.json());if(hexSel)pickHexStar(hexSel);else if(ST.display&&ST.display.tic)pickHexStar(ST.display.tic);}
-function pickHexStar(tic){hexSel=tic;const cell=hexCells.find(c=>c.tic===tic);$('sel_tic').textContent='TIC '+tic;$('sel_tic2').textContent='TIC '+tic;if(!cell){$('sel_tag').textContent='–';$('sel_rows').innerHTML='';return;}$('sel_tag').textContent=cell.state==='candidate'?'signal · unverified':cell.state;const bits=[];if(cell.period!=null)bits.push(`<div><span>Period</span><b>${Number(cell.period).toFixed(4)} d</b></div>`);if(cell.depth!=null)bits.push(`<div><span>Depth</span><b>${Math.round(Math.abs(cell.depth)*1e6)} ppm</b></div>`);if(cell.sde!=null)bits.push(`<div><span>SDE</span><b>${Number(cell.sde).toFixed(1)}</b></div>`);$('sel_rows').innerHTML=bits.join('');fetch(`/api/star?tic=${tic}&sector=${hexSector}&unit=${hexUnit}`,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(st=>{if(!st||!st.available)return;if(st.period){$('sel_tag').textContent=st.label||$('sel_tag').textContent;const row=$('sel_rows');if(st.snr!=null)row.innerHTML+=`<div><span>SNR</span><b>${Number(st.snr).toFixed(1)}</b></div>`;}if(st.raw)plot($('sel_lc'),[{x:st.raw[0],y:st.raw[1],c:'#a5b4fc',dots:1,r:1.6}],{});if(st.fold)plot($('sel_fd'),[{x:st.fold[0],y:st.fold[1],c:'#22d3ee',dots:1,r:2}],{});}).catch(()=>{});drawHex(hexMask());}
+function pickHexStar(tic){hexSel=tic;const cell=hexCells.find(c=>c.tic===tic);$('sel_tic').textContent='TIC '+tic;$('sel_tic2').textContent='TIC '+tic;if(!cell){$('sel_tag').textContent='–';$('sel_rows').innerHTML='';return;}$('sel_tag').textContent=cell.state==='candidate'?'signal · unverified':cell.state;const bits=[];if(cell.period!=null)bits.push(`<div><span>Period</span><b>${Number(cell.period).toFixed(4)} d</b></div>`);if(cell.depth!=null)bits.push(`<div><span>Depth</span><b>${Math.round(Math.abs(cell.depth)*1e6)} ppm</b></div>`);if(cell.sde!=null)bits.push(`<div><span>SDE</span><b>${Number(cell.sde).toFixed(1)}</b></div>`);$('sel_rows').innerHTML=bits.join('');fetch(`/api/star?tic=${tic}&sector=${hexSector}&unit=${hexUnit}`,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(st=>{if(!st||!st.available){plot($('sel_lc'),[]);plot($('sel_fd'),[]);const[x,w,h]=setup($('sel_lc'));if(x){x.fillStyle='#8b93b8';x.fillText('Light curve not on disk for this star.',w/2-110,h/2);}return;}if(st.period){$('sel_tag').textContent=st.label||$('sel_tag').textContent;const row=$('sel_rows');if(st.snr!=null)row.innerHTML+=`<div><span>SNR</span><b>${Number(st.snr).toFixed(1)}</b></div>`;}if(st.raw&&st.raw[0]&&st.raw[0].length)plot($('sel_lc'),[{x:st.raw[0],y:st.raw[1],c:'#a5b4fc',dots:1,r:1.6}],{});else{plot($('sel_lc'),[]);const[x,w,h]=setup($('sel_lc'));x.fillStyle='#8b93b8';x.fillText('Light curve not on disk for this star.',w/2-110,h/2);}if(st.fold&&st.fold[0]&&st.fold[0].length)plot($('sel_fd'),[{x:st.fold[0],y:st.fold[1],c:'#22d3ee',dots:1,r:2}],{});else plot($('sel_fd'),[]);}).catch(()=>{});drawHex(hexMask());}
 $('hexc').addEventListener('mousemove',ev=>{const cv=$('hexc'),rect=cv.getBoundingClientRect(),sx=(ev.clientX-rect.left)*(cv.width/rect.width),sy=(ev.clientY-rect.top)*(cv.height/rect.height);let found=null;for(const hit of HEX_HIT){if(Math.hypot(sx-hit.cx,sy-hit.cy)<hit.r){found=hexCells[hit.i];break;}}if(!found){hexTip.style.display='none';return;}hexTip.style.display='block';hexTip.style.left=(ev.clientX+12)+'px';hexTip.style.top=(ev.clientY+12)+'px';const bits=[`TIC ${found.tic}`,found.state];if(found.sde!=null)bits.push(`SDE ${Number(found.sde).toFixed(1)}`);hexTip.textContent=bits.join(' · ');});
 $('hexc').addEventListener('mouseleave',()=>hexTip.style.display='none');
 $('hexc').addEventListener('click',()=>{const h=hexCells.find(c=>c.tic===hexSel)||hexCells[0];if(h)pickHexStar(h.tic);});
@@ -62,14 +66,15 @@ const POLL_MS=250,FEED_MS=1200,LOG_MS=2200;
 let pollBusy=false,feedBusy=false,reloading=false,logAt=0,feedAt=0,lastSky='';
 function schedulePoll(){window.clearTimeout(window.__pollTimer);window.__pollTimer=window.setTimeout(poll,POLL_MS);}
 async function poll(){if(pollBusy)return;pollBusy=true;try{const res=await fetch('/api/status',{cache:'no-store'});if(!res.ok)return;const data=await res.json();if(data.app_version&&data.app_version!==PAGE_VERSION&&!reloading){reloading=true;location.reload();return;}paintPause(data.resources&&data.resources.pause);const sec=data.batch&&data.batch.sector;if(sec!=null&&sec!==hexSector){hexSector=sec;hexUnit=data.batch.unit_id;loadHexView();fetchSky(sec,data.sky_rev||lastSky);}else if(hexUnit==null&&data.batch) {hexSector=data.batch.sector;hexUnit=data.batch.unit_id;loadHexView();}}finally{pollBusy=false;schedulePoll();}if(Date.now()-feedAt>FEED_MS&&!feedBusy)pollFeed();if(Date.now()-logAt>LOG_MS)pollLog();}
-async function pollFeed(){feedBusy=true;feedAt=Date.now();try{const res=await fetch('/api/mission',{cache:'no-store'});if(!res.ok)return;const m=await res.json();if(m.mode){FAST=m.mode.fast;PLOT=m.mode.plot;MODE=m.mode.mode;document.querySelectorAll('#speed .btn').forEach(b=>b.classList.toggle('on',b.dataset.m==m.mode.mode));}if(m.state)onState(m.state);if(m.lc)onLC(m.lc);else if(m.state&&m.state.display&&m.state.display.tic&&!hexSel)pickHexStar(m.state.display.tic);if(m.cands)onCands(m.cands);if(m.hist){HIST=m.hist;drawHist();}const sec=m.state&&m.state.sector;if(sec&&m.sky_rev!==lastSky)fetchSky(sec,m.sky_rev);}finally{feedBusy=false;}}
+async function pollFeed(){feedBusy=true;feedAt=Date.now();try{const res=await fetch('/api/mission',{cache:'no-store'});if(!res.ok)return;const m=await res.json();if(m.mode){const pref=localStorage.mode||m.mode.mode||'live';applyPaceMode(pref);}if(m.state)onState(m.state);if(m.lc)onLC(m.lc);else if(m.state&&m.state.display&&m.state.display.tic&&!hexSel)pickHexStar(m.state.display.tic);if(m.cands)onCands(m.cands);if(m.hist){HIST=m.hist;drawHist();}const sec=m.state&&m.state.sector;if(sec&&m.sky_rev!==lastSky)fetchSky(sec,m.sky_rev);}finally{feedBusy=false;}}
 async function pollLog(){try{const res=await fetch('/api/log',{cache:'no-store'});if(!res.ok)return;const j=await res.json();const lines=(j.lines||[]).map(t=>({t:'',src:'worker',lvl:'info',msg:String(t)}));if(lines.length)onLog(missionFmt(lines));logAt=Date.now();}catch(e){}}
 function missionFmt(rows){return rows;}
 async function fetchSky(sec,rev){lastSky=rev||lastSky;try{const res=await fetch(`/api/sky?sector=${sec}`,{cache:'no-store'});if(res.ok){const j=await res.json();SKY=j.points||[];}}catch(e){}}
 function paintPause(pause){const sw=$('run-switch');if(!sw)return;const st=(pause&&pause.state)||'running';const on=st==='running';sw.setAttribute('aria-checked',on?'true':'false');sw.dataset.state=st;sw.textContent=st==='pausing'?'Pausing…':st==='paused'?'Run · off':'Run · on';sw.classList.toggle('on',on);}
 $('run-switch').onclick=async()=>{const paused=$('run-switch').getAttribute('aria-checked')==='true';try{await fetch('/api/pause',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({paused}),cache:'no-store'});}catch(e){}poll();};
-document.querySelectorAll('#speed .btn').forEach(b=>b.onclick=async()=>{const mode=b.dataset.m;try{await fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode}),cache:'no-store'});}catch(e){}MODE=mode;localStorage.mode=mode;document.querySelectorAll('#speed .btn').forEach(x=>x.classList.toggle('on',x.dataset.m===mode));pollFeed();});
-poll();schedulePoll();
+const PACE_UI={eco:{fast:2,plot:6},live:{fast:.5,plot:2},turbo:{fast:.25,plot:1}};
+function applyPaceMode(mode){const p=PACE_UI[mode]||PACE_UI.live;FAST=p.fast;PLOT=p.plot;MODE=mode||'live';document.querySelectorAll('#speed .btn').forEach(b=>b.classList.toggle('on',b.dataset.m===MODE));}
+function bindSpeedButtons(){document.querySelectorAll('#speed .btn').forEach(b=>{b.onclick=async()=>{const mode=b.dataset.m||'live';applyPaceMode(mode);localStorage.mode=mode;try{await fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode}),cache:'no-store'});}catch(e){}pollFeed();};});}
 """
 
 
@@ -263,6 +268,12 @@ def main() -> None:
     html = html.replace("vetFetch(d.tic);", "")
     html = html.replace("async function openDetail", "async function openDetail")
 
+    html = html.replace(
+        "let PLOT=2,ANIM=0;",
+        "let PLOT=2,ANIM=0;\nbindSpeedButtons();\nif(localStorage.mode)applyPaceMode(localStorage.mode);\npoll();schedulePoll();",
+        1,
+    )
+
     # Inject hex JS before closing script
     html = html.replace("setInterval(drawHist,70);</script>", HEX_JS + "\nsetInterval(drawHist,70);</script>", 1)
 
@@ -285,6 +296,18 @@ def main() -> None:
         "fetch('/api/detail?tic='+tic)",
         "fetch('/api/star?tic='+tic)",
         1,
+    )
+
+    html = re.sub(
+        r"\ndocument\.querySelectorAll\('#speed \.btn'\)\.forEach\(b=>b\.onclick=.*?connect\(\)\);\n",
+        "\n",
+        html,
+    )
+    html = re.sub(
+        r"<div class=\"kv\" id=\"sel_note\"[^>]*>.*?</div>",
+        "",
+        html,
+        flags=re.DOTALL,
     )
 
     OUT.write_text(html, encoding="utf-8")

@@ -479,6 +479,20 @@ def test_page_is_the_restored_mission_dashboard():
     assert "prefers-reduced-motion" in text
 
 
+def test_speed_buttons_post_mode_without_sse_connect():
+    from pathlib import Path
+    import re
+
+    text = (Path(__file__).resolve().parents[1] / "src" / "rhexas" / "worker" / "static" / "index.html").read_text(encoding="utf-8")
+    assert "connect()" not in text
+    assert "function connect" not in text
+    assert text.count("\nbindSpeedButtons();\n") == 1
+    assert re.search(r"fetch\('/api/mode'", text)
+    assert "document.querySelectorAll('#speed .btn').forEach(b=>b.onclick=()=>{MODE=localStorage.mode=b.dataset.m;connect()" not in text
+    assert "Panel grows to fit its charts" not in text
+    assert 'id="sel_note"' not in text
+
+
 def test_publish_star_stores_aperture_for_the_star_panel(tmp_path):
     from rhexas.worker.present import pixels_payload
 

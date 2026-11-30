@@ -1,0 +1,17 @@
+/* ---- wide-monitor layout (mockup): same card sizes as the old 1680px page, more cards per row ----
+   Old page: .wrap max 1680 - 2x22 padding = 1636px content, 12 columns, 16px gaps
+   -> one column track = (1636 - 11*16)/12 = 121.66px; span n = n*121.66 + (n-1)*16
+   s3 = 397px, s4 = 534.6px, s5 = 672.3px, s8 = 1085.3px, s12 = 1636px.
+   Up to 1679px the old repeat(12,1fr) rules apply unchanged (cards shrink exactly like the old page). */
+.hexrow{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;min-width:0}   /* hex grid s8 + selected star s4, kept together */
+@media(min-width:1680px){
+ .wrap{max-width:none}
+ .grid{grid-template-columns:repeat(auto-fill,121.66px);grid-auto-flow:row dense}
+ .grid>#nowcard,.grid>#concard{grid-column:1/-1}          /* full-width page rows */
+ .grid>.hexrow{grid-column:span 12}                       /* fixed old 1636px: hexes keep their 1680 density */
+}
+@media(max-width:1200px){.hexrow{grid-template-columns:minmax(0,1fr)}}
+/* >=24 tracks (>=3332px): all seven small cards fit on row 1, so move the full-width Now processing below them */
+@media(min-width:3332px){
+ .grid>#nowcard{order:1}.grid>.hexrow,.grid>#candcard,.grid>#knowncard{order:2}.grid>#concard{order:3}
+}

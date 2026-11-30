@@ -14,6 +14,8 @@ from rhexas.worker.live import Store, DB_NAME
 
 WIDTHS = (1600, 2560, 3440)
 SPANS = {"s3": 397, "s4": 534.6, "s5": 672.3, "s8": 1085.3, "s12": 1636}
+ROW1 = {1600: 3, 2560: 5, 3440: 7}
+TOL = 4.0
 
 MEASURE = """
 () => {
@@ -59,6 +61,13 @@ def main() -> None:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = browser.new_page()
+            mode_posts: list[str] = []
+
+            def on_request(req):
+                if req.method == "POST" and req.url.endswith("/api/mode"):
+                    mode_posts.append(req.post_data or "")
+
+            page.on("request", on_request)
             for w in WIDTHS:
                 page.set_viewport_size({"width": w, "height": 1200})
                 page.goto(f"http://127.0.0.1:{port}/", wait_until="domcontentloaded")
@@ -66,6 +75,42 @@ def main() -> None:
                 m = page.evaluate(MEASURE)
                 page.screenshot(path=str(shots / f"restore-dashboard-{w}.png"), full_page=True)
                 print(w, m)
+                assert m["row1"] == ROW1[w]
+                if w >= 2560:
+                    cards = page.evaluate(
+                        """() => ({
+                          s3: document.querySelector('.card.s3')?.getBoundingClientRect().width,
+                          s4: document.querySelector('.card.s4')?.getBoundingClientRect().width,
+                          s5: document.querySelector('.card.s5')?.getBoundingClientRect().width,
+                        })"""
+                    )
+                    for key, target in (("s3", SPANS["s3"]), ("s4", SPANS["s4"]), ("s5", SPANS["s5"])):
+                        assert abs(cards[key] - target) <= TOL, (w, key, cards[key], target)
+
+            page.set_viewport_size({"width": 2560, "height": 1200})
+            page.goto(f"http://127.0.0.1:{port}/", wait_until="domcontentloaded")
+            page.wait_for_timeout(500)
+            assert page.locator("#sel_note").count() == 0
+            assert "Fed by /api/star" not in (page.locator("#selcard").inner_text() or "")
+            page.locator("#speed").screenshot(path=str(shots / "restore-dashboard-speed-buttons.png"))
+            page.locator("#selcard").screenshot(path=str(shots / "restore-dashboard-selected-star.png"))
+
+            mode_posts.clear()
+            errs: list[str] = []
+
+            def on_err(e):
+                errs.append(str(e))
+
+            page.on("pageerror", on_err)
+            errs.clear()
+            for mode in ("eco", "live", "turbo"):
+                page.locator(f'#speed .btn[data-m="{mode}"]').click()
+                page.wait_for_timeout(150)
+                assert page.locator(f'#speed .btn[data-m="{mode}"]').evaluate("el => el.classList.contains('on')")
+                assert not any("connect" in e for e in errs), errs
+            page.wait_for_timeout(400)
+            assert not any("connect" in e for e in errs), errs
+            assert any('"mode"' in p for p in mode_posts), mode_posts
             browser.close()
     finally:
         httpd.shutdown()
