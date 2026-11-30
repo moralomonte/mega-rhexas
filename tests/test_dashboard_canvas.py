@@ -10,9 +10,9 @@ from rhexas.worker.dashboard import bind_server, make_handler
 from rhexas.worker.live import Store
 
 PANELS = {
-    "panel-state": 380,
-    "panel-telemetry": 420,
-    "panel-board": 360,
+    "nowcard": 280,
+    "hexcard": 320,
+    "candcard": 200,
 }
 
 _MEASURE = """
@@ -86,13 +86,16 @@ def test_panels_hold_their_size(served):
             page.on("pageerror", lambda err: errors.append(f"pageerror: {err}"))
             page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
             page.goto(url, wait_until="domcontentloaded")
-            page.wait_for_function("() => document.getElementById('sector').textContent === '107'", timeout=10000)
+            page.wait_for_function(
+                "() => document.getElementById('stage').textContent && document.getElementById('stage').textContent !== 'Connecting…'",
+                timeout=15000,
+            )
             first = page.evaluate(_MEASURE, list(PANELS))
             for name, height in PANELS.items():
                 got = first[name]
                 assert got["h"] >= height * 0.55, got
                 assert got["w"] > 200, got
-            assert first["panel-telemetry"]["n"] > 8
+            assert first["nowcard"]["w"] > 400
             page.screenshot(path=str(shots / "dashboard-a3-shell.png"), full_page=True)
             page.wait_for_timeout(seconds * 1000)
             later = page.evaluate(_MEASURE, list(PANELS))
@@ -104,7 +107,7 @@ def test_panels_hold_their_size(served):
                     assert got["bw"] <= 4000 and got["bh"] <= 800, got
             page.screenshot(path=str(shots / "dashboard-a3-shell-later.png"), full_page=True)
             assert not errors, errors
-            page.click("#sectors")
+            page.goto(f"http://127.0.0.1:{served}/sectors", wait_until="domcontentloaded")
             page.wait_for_function("() => document.body.innerText.includes('Download ahead')", timeout=10000)
             page.screenshot(path=str(shots / "dashboard-sectors.png"), full_page=True)
             assert not errors, errors

@@ -34,6 +34,7 @@ from .present import (
     fresh_logs,
     mission_cands,
     mission_hist,
+    mission_lc,
     mission_logs,
     mission_state,
     mode_event,
@@ -429,6 +430,23 @@ def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | 
                 return
             if path == "/api/state":
                 body = dumps_safe(shared_snap.get(cache, fallback))
+                self._send(200, body, "application/json; charset=utf-8")
+                return
+            if path == "/api/mission":
+                snap = shared_snap.get(cache, fallback)
+                resources = snap.get("resources") if isinstance(snap.get("resources"), dict) else {}
+                applied = str(resources.get("mode") or "live")
+                if applied not in PACE_MODES:
+                    applied = "live"
+                star = cycle_star(snap)
+                body = dumps_safe({
+                    "state": mission_state(snap),
+                    "lc": mission_lc(star) if isinstance(star, dict) else None,
+                    "cands": mission_cands(snap),
+                    "hist": mission_hist(snap),
+                    "mode": mode_event(applied),
+                    "sky_rev": snap.get("sky_rev") or "0:0",
+                })
                 self._send(200, body, "application/json; charset=utf-8")
                 return
             if path == "/api/mission/progress":

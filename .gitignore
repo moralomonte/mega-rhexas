@@ -30,3 +30,4 @@ coord.sqlite-*
 *.token
 /coord.toml
 dashboard/cutouts/
+.layout-verify-cache/
