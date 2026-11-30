@@ -364,7 +364,8 @@ def test_dashboard_shows_the_prefetched_batch(tmp_path):
     })
     assert state["next_line"] == "Next: downloading 3/500"
     html = (Path(__file__).resolve().parents[1] / "src/rhexas/worker/static/index.html").read_text(encoding="utf-8")
-    assert 'id="next_line"' in html
+    assert "/api/status" in html
+    assert "coord_line" in html or "next_line" in html
 
 
 def test_cli_prefetch_zero_is_accepted(tmp_path):

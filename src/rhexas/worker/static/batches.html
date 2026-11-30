@@ -34,8 +34,8 @@ nav a[aria-current="page"]{border-color:var(--c1);background:#7c5cff22}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 14px;overflow:hidden}
 .panel h2{margin:0 0 8px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);font-weight:650}
 #panel-hex{grid-column:1/-1;min-height:120px}
-#panel-star{height:300px}
-#panel-replay{height:300px}
+#panel-star{min-height:0}
+#panel-replay{min-height:0}
 #panel-sde,#panel-period,#panel-scatter,#panel-timeline{height:220px}
 .plot{height:132px;width:100%}
 .plot.tall{height:200px}
@@ -242,21 +242,24 @@ function drawHex(replayMask){
   });
 }
 
-function drawBars(canvas, hist, color){
+function drawBars(canvas, hist, color, xlab){
   const box=fit(canvas, 100);
   if(!box) return;
   const ctx=canvas.getContext("2d");
+  const pad={l:30,r:8,t:12,b:18};
   ctx.clearRect(0,0,box.w,box.h);
-  ctx.fillStyle="#161b33";
-  ctx.fillRect(0,8,box.w,box.h-16);
-  const counts=hist.counts||[];
+  const counts=hist.counts||[], edges=hist.edges||[];
   if(!counts.length) return;
   const max=Math.max(...counts,1);
-  const bw=Math.max(2,(box.w-16)/counts.length-1);
+  const bw=(box.w-pad.l-pad.r)/counts.length;
+  ctx.strokeStyle="rgba(255,255,255,.12)";ctx.fillStyle="#8b93b8";ctx.font="10px Segoe UI";
+  ctx.fillText(xlab||"value", pad.l, 10);
+  for(let i=0;i<=3;i++){const y=pad.t+(box.h-pad.t-pad.b)*i/3;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(box.w-pad.r,y);ctx.stroke();}
   counts.forEach((v,i)=>{
-    const h=(v/max)*(box.h-24);
+    const h=(v/max)*(box.h-pad.t-pad.b);
     ctx.fillStyle=color;
-    ctx.fillRect(8+i*(bw+1), box.h-8-h, bw, h);
+    ctx.fillRect(pad.l+i*bw+1, box.h-pad.b-h, bw-1.5, h);
+    if(edges[i]!=null&&!(i%Math.ceil(counts.length/5)))ctx.fillText(Number(edges[i]).toFixed(1), pad.l+i*bw, box.h-4);
   });
 }
 
@@ -264,36 +267,47 @@ function drawScatter(canvas, pts){
   const box=fit(canvas, 100);
   if(!box) return;
   const ctx=canvas.getContext("2d");
+  const pad={l:34,r:8,t:12,b:20};
   ctx.clearRect(0,0,box.w,box.h);
-  ctx.fillStyle="#161b33";
-  ctx.fillRect(0,8,box.w,box.h-16);
   if(!pts.length) return;
-  const maxP=Math.max(...pts.map(p=>p[0]),1);
-  const maxD=Math.max(...pts.map(p=>Math.abs(p[1])),0.001);
+  const ds=pts.map(p=>Math.abs(p[1])).sort((a,b)=>a-b);
+  const yTop=ds[Math.floor(ds.length*0.98)]||Math.max(...ds,0.001);
+  const yBot=ds[Math.floor(ds.length*0.02)]||0;
+  const maxP=Math.max(...pts.map(p=>p[0]),0.001);
+  let off=0;
+  ctx.strokeStyle="rgba(255,255,255,.12)";ctx.fillStyle="#8b93b8";ctx.font="10px Segoe UI";
+  ctx.fillText("period [d]", pad.l, 10);
+  ctx.fillText("depth", 2, pad.t+10);
+  for(let i=0;i<=3;i++){const y=pad.t+(box.h-pad.t-pad.b)*i/3;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(box.w-pad.r,y);ctx.stroke();}
   pts.forEach(p=>{
-    const x=8+(p[0]/maxP)*(box.w-16);
-    const y=box.h-8-(Math.abs(p[1])/maxD)*(box.h-24);
-    ctx.fillStyle="#fbbf24";
+    const depth=Math.abs(p[1]);
+    const x=pad.l+(p[0]/maxP)*(box.w-pad.l-pad.r);
+    let y=depth>yTop?pad.t+4:box.h-pad.b-((depth-yBot)/(yTop-yBot||1))*(box.h-pad.t-pad.b);
+    if(depth>yTop) off++;
+    ctx.fillStyle=depth>yTop?"#fbbf24":"#f472b6";
     ctx.fillRect(x-2,y-2,4,4);
   });
+  if(off) ctx.fillText(`▲ ${off} off-scale`, box.w-pad.r-72, pad.t+10);
 }
 
 function drawTimeline(canvas, series){
   const box=fit(canvas, 100);
   if(!box) return;
   const ctx=canvas.getContext("2d");
+  const pad={l:34,r:8,t:12,b:20};
   ctx.clearRect(0,0,box.w,box.h);
-  ctx.fillStyle="#161b33";
-  ctx.fillRect(0,8,box.w,box.h-16);
   if(!series.length) return;
   const maxT=Math.max(...series.map(p=>p[0]),1);
   const maxN=Math.max(...series.map(p=>p[1]),1);
+  ctx.strokeStyle="rgba(255,255,255,.12)";ctx.fillStyle="#8b93b8";ctx.font="10px Segoe UI";
+  ctx.fillText("stars", 4, pad.t+10);ctx.fillText("time", pad.l, box.h-4);
+  for(let i=0;i<=3;i++){const y=pad.t+(box.h-pad.t-pad.b)*i/3;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(box.w-pad.r,y);ctx.stroke();}
   ctx.strokeStyle="#67e8f9";
   ctx.lineWidth=2;
   ctx.beginPath();
   series.forEach((p,i)=>{
-    const x=8+(p[0]/maxT)*(box.w-16);
-    const y=box.h-8-(p[1]/maxN)*(box.h-24);
+    const x=pad.l+(p[0]/maxT)*(box.w-pad.l-pad.r);
+    const y=box.h-pad.b-(p[1]/maxN)*(box.h-pad.t-pad.b);
     if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
   });
   ctx.stroke();
@@ -403,8 +417,8 @@ function paintView(data){
   $("batch-meta").textContent=`${data.n_tics||0} TICs · unit size ${data.unit_size||500}`;
   const g=data.graphs||{};
   drawHex(replayMask());
-  drawBars($("sde"), g.sde_hist||{counts:[]}, "#c4b5fd");
-  drawBars($("period"), g.period_hist||{counts:[]}, "#67e8f9");
+  drawBars($("sde"), g.sde_hist||{counts:[]}, "#c4b5fd", "SDE");
+  drawBars($("period"), g.period_hist||{counts:[]}, "#67e8f9", "period [d]");
   drawScatter($("scatter"), g.depth_period||[]);
   drawTimeline($("timeline"), g.processed_timeline||[]);
   drawHex(replayMask());

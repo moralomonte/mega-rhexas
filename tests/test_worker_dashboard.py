@@ -274,6 +274,23 @@ def _get(port, path):
     return ctype, body
 
 
+def test_mission_payload_maps_worker_snapshot(tmp_path):
+    store = Store(tmp_path)
+    store.begin_batch(
+        {"project": "exoplanets", "sector": 83, "unit_id": 2, "assignment_id": 1, "n_tics": 10, "tics": list(range(1, 11))},
+        "searching",
+    )
+    httpd, port, thread = _start(tmp_path)
+    try:
+        _ctype, body = _get(port, "/api/mission")
+        payload = json.loads(body)
+        assert payload["state"]["sector"] == 83
+        assert "hist" in payload and "sde" in payload["hist"]
+        assert isinstance(payload["cands"], list)
+    finally:
+        _stop(httpd, thread)
+
+
 def test_dashboard_endpoints_return_json_and_hide_the_token(tmp_path):
     store = Store(tmp_path)
     store.begin_batch({
@@ -439,35 +456,41 @@ def test_download_watcher_reports_file_rate_and_eta(tmp_path):
     assert batch["eta_min"] is not None and batch["eta_min"] >= 0
 
 
-def test_page_is_the_fixed_shell():
+def test_page_is_the_restored_mission_dashboard():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "src" / "rhexas" / "worker" / "static" / "index.html").read_text(encoding="utf-8")
-    assert 'id="panel-cpu"' in text and 'id="panel-net"' in text
-    assert 'id="panel-state"' in text and 'id="panel-disk"' in text
-    assert 'id="panel-telemetry"' in text and 'id="panel-board"' in text
-    assert "MEGA RHEXAS" in text and "MISSION CONTROL" in text
-    assert "SESSION SPARKLINE" in text
-    assert "requestAnimationFrame(frameLoop)" in text
-    assert "POLL_MS=250" in text
-    assert "getImageData" not in text
+    assert "Mega Rhexas" in text and 'class="trisk"' in text
+    assert 'id="nowcard"' in text and 'id="concard"' in text and "hexrow" in text
+    assert "repeat(auto-fill,121.66px)" in text
+    assert 'id="hexc"' in text and "/api/batches/view" in text
+    assert "POLL_MS=250" in text and "pollBusy" in text
+    assert "/api/mission" in text and "/api/status" in text
     assert "EventSource" not in text
-    assert "classList.contains(\"plot\")" in text or "classList.contains('plot')" in text
-    assert 'id="sectors"' in text and 'href="/sectors?v=__APP_VERSION__"' in text
-    assert text.find('id="sectors"') < text.find('id="vetting"')
-    assert 'href="/vetting?v=__APP_VERSION__"' in text
+    assert "setInterval(poll" not in text
+    assert 'href="/sectors?v=__APP_VERSION__"' in text
     assert 'href="/batches?v=__APP_VERSION__"' in text
-    assert 'href="/discoveries?v=__APP_VERSION__"' in text
-    assert 'href="/candidates?v=__APP_VERSION__"' in text
-    assert "fetch('/api/mode'" not in text
-    assert "/api/mode" not in text
-    assert "candidates, unverified" in text
-    assert "coin" not in text.lower()
     assert "does not announce a discovery" in text.lower()
     assert "passes vetting" not in text
-    assert "★ NEW" not in text
-    assert "HIST_MAX" in text
+    assert "Not in this build" in text
+    assert "★ NEW" in text
     assert "PAGE_VERSION" in text
     assert 'id="run-switch"' in text
+    assert 'role="switch"' in text
+    assert "prefers-reduced-motion" in text
+
+
+def test_speed_buttons_post_mode_without_sse_connect():
+    from pathlib import Path
+    import re
+
+    text = (Path(__file__).resolve().parents[1] / "src" / "rhexas" / "worker" / "static" / "index.html").read_text(encoding="utf-8")
+    assert "connect()" not in text
+    assert "function connect" not in text
+    assert text.count("\nbindSpeedButtons();\n") == 1
+    assert re.search(r"fetch\('/api/mode'", text)
+    assert "document.querySelectorAll('#speed .btn').forEach(b=>b.onclick=()=>{MODE=localStorage.mode=b.dataset.m;connect()" not in text
+    assert "Panel grows to fit its charts" not in text
+    assert 'id="sel_note"' not in text
 
 
 def test_publish_star_stores_aperture_for_the_star_panel(tmp_path):
