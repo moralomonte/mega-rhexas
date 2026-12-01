@@ -471,7 +471,10 @@ def test_page_is_the_restored_mission_dashboard():
     assert 'href="/batches?v=__APP_VERSION__"' in text
     assert "does not announce a discovery" in text.lower()
     assert "passes vetting" not in text
-    assert "Not in this build" in text
+    assert "Not in this build" not in text
+    assert 'id="cutc"' in text and 'id="vc_oe"' in text and 'id="vc_sec"' in text and 'id="vc_cen"' in text
+    assert "vetFetch" in text and "/api/star?tic=" in text
+    assert "DSS Consortium" in text or "STScI" in text
     assert "★ NEW" in text
     assert "PAGE_VERSION" in text
     assert 'id="run-switch"' in text

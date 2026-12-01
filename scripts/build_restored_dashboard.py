@@ -151,31 +151,30 @@ def main() -> None:
         1,
     )
 
-    # Unavailable vetting panels
+    # Vetting panels and DSS cutout stay as canvases (data from /api/star and /api/cutout).
     html = re.sub(
-        r'<section class="card s3 vc"><h2>Odd vs even transits.*?</section>',
-        f'<section class="card s3 vc" id="oecard"><h2>Odd vs even transits <span class="r sig" id="vc_oe_s"></span></h2>{NA_OE}</section>',
+        r'(<section class="card s3 vc"><h2>Odd vs even transits)',
+        r'<section class="card s3 vc" id="oecard"><h2>Odd vs even transits',
         html,
         count=1,
-        flags=re.DOTALL,
     )
     html = re.sub(
-        r'<section class="card s3 vc"><h2>Secondary eclipse.*?</section>',
-        f'<section class="card s3 vc" id="seccard"><h2>Secondary eclipse (phase 0.5) <span class="r sig" id="vc_sec_s"></span></h2>{NA_SEC}</section>',
+        r'(<section class="card s3 vc"><h2>Secondary eclipse)',
+        r'<section class="card s3 vc" id="seccard"><h2>Secondary eclipse',
         html,
         count=1,
-        flags=re.DOTALL,
     )
     html = re.sub(
-        r'<section class="card s3 vc"><h2>Centroid shift vs phase.*?</section>',
-        f'<section class="card s3 vc" id="cencard"><h2>Centroid shift vs phase <span class="r sig" id="vc_cen_s"></span></h2>{NA_CEN}</section>',
+        r'(<section class="card s3 vc"><h2>Centroid shift vs phase)',
+        r'<section class="card s3 vc" id="cencard"><h2>Centroid shift vs phase',
         html,
         count=1,
-        flags=re.DOTALL,
     )
     html = html.replace(
         '<div><div class="kv" id="cut_lbl">Sky survey (DSS2, 6′)</div><canvas id="cutc" height="200"></canvas></div>',
-        f'<div><div class="kv" id="cut_lbl">Sky survey (DSS2, 6′)</div>{NA_DSS}</div>',
+        '<div><div class="kv" id="cut_lbl">Sky survey (DSS2, 6′)</div><canvas id="cutc" height="200"></canvas>'
+        '<div class="kv" id="cut_attr" style="margin-top:4px;font-size:10px;opacity:.85;display:none">'
+        'Sky image: DSS2 color © STScI / DSS Consortium / CDS (hips2fits)</div></div>',
         1,
     )
 
@@ -224,13 +223,7 @@ def main() -> None:
         1,
     )
 
-    # Remove cut/pix movie intervals for missing cutout; keep aperture draw
-    html = re.sub(
-        r"function drawCutPanel\(\)\{[^}]+\}[^}]+\}[^}]+\}\nsetInterval\(\(\)=>\{drawPix\(\);\},140\);setInterval\(drawCutPanel,1000\);",
-        "setInterval(()=>{drawPix();},140);",
-        html,
-        count=1,
-    )
+    # Keep drawCutPanel interval (/api/cutout on the worker).
     html = html.replace("$('pix_note').textContent=", "$('pix_note').textContent=")
     html = html.replace(
         "'Pixel movies need the star\\'s target-pixel file (downloaded for vetted candidates). Showing the pipeline aperture.'",
@@ -245,8 +238,14 @@ def main() -> None:
         1,
     )
 
-    # Drop animated vetting charts on dashboard (detail modal may still show LC)
-    html = re.sub(r"/\* v3\.1 vetting charts \*/.*?setInterval\(vcDraw,80\);", "", html, flags=re.DOTALL)
+    html = html.replace(
+        "fetch('/api/detail?tic='+tic)",
+        "fetch('/api/star?tic='+tic,{cache:'no-store'})",
+    )
+    html = html.replace(
+        ".then(d=>{if(d&&!d.error){VD=d;VDstart=performance.now()}})",
+        ".then(d=>{if(!d||d.tic!==tic)return;if(!d.available){VD=null;VDstart=performance.now();return;}VD=d;VDstart=performance.now()})",
+    )
 
     # Replace SSE block
     html = re.sub(

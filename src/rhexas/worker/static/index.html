@@ -126,7 +126,7 @@ nav.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}nav.tabs a{color:va
 </section><section class="card s5"><h2>Sky map · searched stars <span class="r legend" id="skyleg"><span data-k="dl"><i style="background:#3b4470"></i>downloaded</span><span data-k="se"><i style="background:#6d8cff"></i>searched</span><span data-k="kn"><i style="background:#22d3ee"></i>known planet/TOI</span><span data-k="np"><i style="background:#34d399;box-shadow:0 0 6px #34d399"></i>new · promising</span><span data-k="nu"><i style="background:#ffd166;box-shadow:0 0 6px #ffd166"></i>new · unvetted/CTOI</span><span data-k="nf"><i style="background:#f87171"></i>new · false positive</span><span data-k="cx"><i style="background:none;border:1.5px solid #fff;width:7px;height:7px"></i>current star</span></span></h2><canvas id="sky" height="330"></canvas></section>
 <section class="card s4"><h2>Current star <span class="r kv" id="img_tic"></span></h2>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><div class="kv" id="pix_lbl">TESS pixels</div><canvas id="pixc" height="200"></canvas></div>
-<div><div class="kv" id="cut_lbl">Sky survey (DSS2, 6′)</div><div class="na" style="height:200px"><b>Not in this build</b><code>/api/cutout</code> is unavailable on the worker dashboard.</div></div></div>
+<div><div class="kv" id="cut_lbl">Sky survey (DSS2, 6′)</div><canvas id="cutc" height="200"></canvas><div class="kv" id="cut_attr" style="margin-top:4px;font-size:10px;opacity:.85;display:none">Sky image: DSS2 color © STScI / DSS Consortium / CDS (hips2fits)</div></div></div>
 <div class="kv" id="pix_note" style="margin-top:6px"></div></section><section class="card s12" id="nowcard"><h2>Now processing <span class="r kv" id="lc_t"></span></h2>
 <div class="now"><span class="tic" id="lc_tic">waiting for data…</span><span class="tag" id="lc_tag">–</span><span class="kv" id="lc_kv"></span></div>
 <div class="now-grid" style="display:grid;grid-template-columns:2fr 1fr;gap:12px"><div><div class="kv">Light curve (PDCSAP, normalized, downsampled)</div><canvas id="lcc" height="150"></canvas>
@@ -150,7 +150,7 @@ nav.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}nav.tabs a{color:va
 </section></div>
 <section class="card s3" id="sigcard"><h2>Signal strength distribution <span class="r tools"><button class="btn on" id="hb_sde">SDE</button><button class="btn" id="hb_snr">SNR</button></span></h2><canvas id="hist" height="250"></canvas>
 <div class="kv" id="hist_kv" style="margin-top:6px"></div>
-<div class="kv" style="margin-top:8px">Dashed line = vetting threshold. Signals right of it (with ≥3 transits, clean odd/even and no secondary) become candidates.</div></section><section class="card s3 vc" id="oecard"><h2>Odd vs even transits <span class="r sig" id="vc_oe_s"></span></h2><div class="na"><b>Not in this build</b>Odd vs even transit curves are not sent by the worker API.<br>Only <code>odd_even_sigma</code> is available when present.</div></section><section class="card s3 vc" id="seccard"><h2>Secondary eclipse (phase 0.5) <span class="r sig" id="vc_sec_s"></span></h2><div class="na"><b>Not in this build</b>Secondary eclipse curves are not sent by the worker API.<br>Only <code>sec_sigma</code> is available when present.</div></section><section class="card s3 vc" id="cencard"><h2>Centroid shift vs phase <span class="r sig" id="vc_cen_s"></span></h2><div class="na"><b>Not in this build</b>Centroid shift series are not available in v0.9.7.</div></section>
+<div class="kv" style="margin-top:8px">Dashed line = vetting threshold. Signals right of it (with ≥3 transits, clean odd/even and no secondary) become candidates.</div></section><section class="card s3 vc" id="oecard"><h2>Odd vs even transits <span class="r sig" id="vc_oe_s"></span></h2><canvas id="vc_oe" height="230"></canvas><div class="kv vx" id="vc_oe_x">hours (pink odd · green even)</div></section><section class="card s3 vc" id="seccard"><h2>Secondary eclipse (phase 0.5) <span class="r sig" id="vc_sec_s"></span></h2><canvas id="vc_sec" height="230"></canvas><div class="kv vx" id="vc_sec_x">hours from phase 0.5</div></section><section class="card s3 vc" id="cencard"><h2>Centroid shift vs phase <span class="r sig" id="vc_cen_s"></span></h2><canvas id="vc_cen" height="230"></canvas><div class="kv vx" id="vc_cen_x">hours (blue col · pink row)</div></section>
 
 
 
@@ -371,10 +371,10 @@ const a=s.all_counts;if(a){tw('h_all',a.total,v=>Math.round(v).toLocaleString())
 if(lastNew!=null&&c.total>lastNew){const h=$('hero');h.classList.add('glow');setTimeout(()=>h.classList.remove('glow'),2500)}lastNew=c.total}
 // ===== v3: star images =====
 let PIX=null,PIXF=0,CUTIMG=null,CUTTIC=null,PIXTIC=null;
-function loadStar(d){if(!d||d.tic==null)return;$('img_tic').textContent='TIC '+d.tic;
+function loadStar(d){if(!d||d.tic==null)return;$('img_tic').textContent='TIC '+d.tic;vetFetch(d.tic);
 if(PIXTIC!==d.tic){PIXTIC=d.tic;fetch('/api/pixels?tic='+d.tic).then(r=>r.json()).then(p=>{PIX=p;PIXF=0;$('pix_lbl').textContent=p.kind=='tpf'?'TESS pixels · transit flipbook':'TESS aperture (no pixel file yet)';
 $('pix_note').textContent=p.kind=='tpf'?'Flipbook loops ±3 transit durations; red frame = in transit. Cyan outline = photometric aperture.':'Pixel movies are not stored on the worker. Showing the pipeline aperture only.'}).catch(()=>{})}
-if(CUTTIC!==d.tic&&d.ra!=null){CUTTIC=d.tic;const im=new Image();im.onload=()=>{CUTIMG=im;$('cut_lbl').textContent='Sky survey (DSS2 color, 6′)'};im.onerror=()=>{CUTIMG=null;$('cut_lbl').textContent='Sky survey unavailable (offline) · TESS stars shown'};im.src=`/api/cutout?tic=${d.tic}&ra=${d.ra}&dec=${d.dec}`}}
+if(CUTTIC!==d.tic&&d.ra!=null){CUTTIC=d.tic;const im=new Image();im.onload=()=>{CUTIMG=im;$('cut_lbl').textContent='Sky survey (DSS2 color, 6′)';const a=$('cut_attr');if(a)a.style.display=''};im.onerror=()=>{CUTIMG=null;$('cut_lbl').textContent='Sky survey unavailable (offline) · TESS stars shown';const a=$('cut_attr');if(a)a.style.display='none'};im.src=`/api/cutout?tic=${d.tic}&ra=${d.ra}&dec=${d.dec}`}}
 function drawPix(){const cv=$('pixc');const[x,w,h]=setup(cv);if(!x)return;x.fillStyle='#03040a';x.fillRect(0,0,w,h);if(!PIX||!PIX.aperture)return;
 const ap=PIX.aperture,H=ap.length,W=ap[0].length,s=Math.min(w/W,h/H)*.95,ox=(w-s*W)/2,oy=(h-s*H)/2;let img,intr=false,lab='';
 if(PIX.kind=='tpf'){const n=PIX.frames.length;PIXF=(PIXF+1)%n;img=PIX.frames[PIXF];intr=PIX.intransit[PIXF];lab=`${PIX.dt_h[PIXF]>=0?'+':''}${PIX.dt_h[PIXF].toFixed(1)} h`;
@@ -403,6 +403,34 @@ const img=x.getImageData(0,0,cv.width,cv.height);const tmp=document.createElemen
 const sc=1+z*7;x.save();x.setTransform(DPR,0,0,DPR,0,0);x.fillStyle='#05060f';x.fillRect(0,0,w,h);x.translate(X*(1-z)+cx*z,Y*(1-z)+cy*z);x.scale(sc,sc);x.translate(-X,-Y);
 x.drawImage(tmp,0,0,w,h);x.restore();const S=Math.min(w,h)*.9*z;if(z>.3){drawCut([cx,cy,S],w,h,x,Math.min(1,(z-.3)/.5));x.fillStyle=`rgba(231,236,255,${z})`;x.font='12px Segoe UI';x.fillText(`TIC ${LC.tic} · ${CUTIMG?'DSS2 6′ field':'TESS stars 6′ field'} · cyan = TESS aperture`,10,18)}}
 
+/* v3.1 vetting charts (curves from /api/star; mission feed stays light) */
+let VD=null,VDTIC=null,VDT=0,VDstart=0;
+const VC_EMPTY='No curve stored for this star';
+function vetFetch(tic){if(tic==null)return;if(tic===VDTIC&&VD)return;VDTIC=tic;VDT=performance.now();
+fetch('/api/star?tic='+tic,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(!d||d.tic!==tic)return;if(!d.available){VD=null;VDstart=performance.now();return;}VD=d;VDstart=performance.now();if(d.odd_even_sigma!=null)$('vc_oe_s').textContent=Math.abs(+d.odd_even_sigma).toFixed(2)+'σ';if(d.sec_sigma!=null)$('vc_sec_s').textContent=Math.abs(+d.sec_sigma).toFixed(2)+'σ';if(d.centroid_sigma!=null)$('vc_cen_s').textContent=Math.abs(+d.centroid_sigma).toFixed(2)+'σ';else if(d.centroid_shift_arcsec!=null)$('vc_cen_s').textContent=Math.abs(+d.centroid_shift_arcsec).toFixed(2)+'″'}).catch(()=>{})}
+function vcCanvas(id){const cv=$(id);if(!cv)return[null,0,0];const w=cv.clientWidth||300,h=230;if(cv.width!==w*DPR){cv.width=w*DPR;cv.height=h*DPR}const x=cv.getContext('2d');x.setTransform(DPR,0,0,DPR,0,0);x.clearRect(0,0,w,h);return[x,w,h]}
+function vcFrame(x,w,h,X0,X1,Y0,Y1,ylab){const P={l:44,r:8,t:10,b:20};const sx=v=>P.l+(v-X0)/(X1-X0)*(w-P.l-P.r),sy=v=>P.t+(1-(v-Y0)/(Y1-Y0))*(h-P.t-P.b);
+x.strokeStyle='rgba(255,255,255,.06)';x.fillStyle='#6b7398';x.font='10px Segoe UI';x.lineWidth=1;
+for(let i=0;i<=4;i++){const v=Y0+(Y1-Y0)*i/4,y=sy(v);x.beginPath();x.moveTo(P.l,y);x.lineTo(w-P.r,y);x.stroke();x.fillText(ylab(v),2,y+3)}
+for(let i=0;i<=6;i++){const v=X0+(X1-X0)*i/6,xx=sx(v);x.beginPath();x.moveTo(xx,P.t);x.lineTo(xx,h-P.b);x.stroke();x.fillText(v.toFixed(1),xx-8,h-6)}return[sx,sy]}
+function vcRange(arrs){let a=1e9,b=-1e9;for(const r of arrs)if(r)for(const v of r)if(isFinite(v)){if(v<a)a=v;if(v>b)b=v}const p=(b-a)*.12||1e-3;return[a-p,b+p]}
+function vcLine(x,sx,sy,X,Y,col,frac,pts){const n=Math.floor(X.length*frac);if(n<1)return;x.strokeStyle=col;x.lineWidth=1.4;x.beginPath();for(let i=0;i<n;i++){const a=sx(X[i]),b=sy(Y[i]);i?x.lineTo(a,b):x.moveTo(a,b)}x.stroke();if(pts){x.fillStyle=col;for(let i=0;i<n;i++)x.fillRect(sx(X[i])-2,sy(Y[i])-2,4,4)}}
+function vcQuiet(x,w,h,msg){x.fillStyle='#8b93b8';x.font='12px Segoe UI';x.textAlign='center';x.fillText(msg,w/2,h/2);x.textAlign='left'}
+function vcDraw(){if(document.hidden)return;const d=VD,t=(performance.now()-VDstart)/1000,cyc=t%8,fr=Math.min(1,cyc/2.5),sw=Math.max(0,Math.min(1,(cyc-2.5)/2.5));
+if(!d){for(const id of['vc_oe','vc_sec','vc_cen']){const[x,w,h]=vcCanvas(id);if(x)vcQuiet(x,w,h,'waiting for a star…')}return}
+const D=(d.duration||.1)*24,H=4*D,depth=d.depth||0;
+/* odd/even */{const[x,w,h]=vcCanvas('vc_oe');const o=d.odd,e=d.even;if(!o||!e){if(x)vcQuiet(x,w,h,VC_EMPTY)}else{const[Y0,Y1]=vcRange([o[3],e[3]]);const[sx,sy]=vcFrame(x,w,h,-H,H,Y0,Y1,v=>v.toFixed(4));
+if(sw>0){x.fillStyle='rgba(255,209,102,.08)';const a=sx(-D/2),b=sx(-D/2+D*sw);x.fillRect(a,10,Math.max(0,b-a),h-30)}
+x.setLineDash([4,4]);x.strokeStyle='#8a7a55';x.beginPath();x.moveTo(sx(-H),sy(1-depth));x.lineTo(sx(H),sy(1-depth));x.stroke();x.setLineDash([]);
+vcLine(x,sx,sy,o[2],o[3],'#f472b6',fr,1);vcLine(x,sx,sy,e[2],e[3],'#34d399',fr,1)}if(d.odd_even_sigma!=null)$('vc_oe_s').textContent=Math.abs(+d.odd_even_sigma).toFixed(2)+'σ'}
+/* secondary */{const[x,w,h]=vcCanvas('vc_sec');const s=d.secondary;if(!s||!s[0]||!s[0].length){if(x)vcQuiet(x,w,h,VC_EMPTY)}else{const[Y0,Y1]=vcRange([s[3]]);const lo=Math.min(Y0,1-(Y1-1)*3),hi=Math.max(Y1,1+(1-Y0));const[sx,sy]=vcFrame(x,w,h,-H,H,lo,hi,v=>v.toFixed(4));
+x.fillStyle='rgba(125,134,181,.35)';const st=Math.max(1,Math.floor(s[0].length/600));for(let i=0;i<s[0].length*fr;i+=st){const yy=sy(s[1][i]);if(yy>8&&yy<h-18)x.fillRect(sx(s[0][i]),yy,1.3,1.3)}
+if(sw>0){x.fillStyle='rgba(255,209,102,.08)';const a=sx(-D/2),b=sx(-D/2+D*sw);x.fillRect(a,10,Math.max(0,b-a),h-30)}
+x.fillStyle='#fbbf24';const n=Math.floor(s[2].length*fr);for(let i=0;i<n;i++)x.fillRect(sx(s[2][i])-3,sy(s[3][i])-3,6,6)}if(d.sec_sigma!=null)$('vc_sec_s').textContent=Math.abs(+d.sec_sigma).toFixed(2)+'σ'}
+/* centroid */{const[x,w,h]=vcCanvas('vc_cen');const c=d.centroid;if(!c||!c[0]||!c[0].length){if(x)vcQuiet(x,w,h,VC_EMPTY)}else{const m=Math.max(3,...c[1].map(Math.abs),...c[2].map(Math.abs));const[sx,sy]=vcFrame(x,w,h,-H,H,-m,m,v=>v.toFixed(1)+'″');
+const a=sx(-D/2),b=sx(D/2);x.fillStyle='rgba(180,140,90,.18)';x.fillRect(a,10,b-a,h-30);if(sw>0){x.fillStyle='rgba(255,209,102,.18)';x.fillRect(a,10,(b-a)*sw,h-30)}
+vcLine(x,sx,sy,c[0],c[1],'#60a5fa',fr,1);vcLine(x,sx,sy,c[0],c[2],'#f472b6',fr,1);if(d.centroid_sigma!=null)$('vc_cen_s').textContent=Math.abs(+d.centroid_sigma).toFixed(2)+'σ';else if(d.centroid_shift_arcsec!=null)$('vc_cen_s').textContent=Math.abs(+d.centroid_shift_arcsec).toFixed(2)+'″'}}
+setInterval(vcDraw,80);
 
 function onPnew(s){const cs=s.new_counts||{};const el=$('tab-candidates');if(el)el.textContent=cs.total?String(cs.total):'';const c=s.new_counts;if(!c)return;tw('p_new',c.total,v=>Math.round(v));tw('p_p',c.promising,v=>Math.round(v));tw('p_u',c.unchecked+(c.known_ctoi||0),v=>Math.round(v));tw('p_f',c.fp,v=>Math.round(v))}
 /* v3.2 animated histogram, SDE/SNR auto-cycle */
