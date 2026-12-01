@@ -117,6 +117,7 @@ def build_workbench_payload(
     t_all, f_all, _e_all, s_all, records = _load_detrended_for_tic(cfg, db, tic)
 
     # 1. Full multi-sector timeline (downsampled cleanly per sector for snappy Canvas rendering)
+    st_info = extra.get("single_transit") or {}
     timeline_sectors: list[dict[str, Any]] = []
     transit_times: list[float] = []
     if len(t_all) > 0:
@@ -135,17 +136,21 @@ def build_workbench_payload(
                     "f": [round(float(x), 6) for x in fs[::step]],
                 }
             )
-            # Transit epochs falling inside this sector
-            ep_lo = int(math.floor((float(ts[0]) - t0) / period))
-            ep_hi = int(math.ceil((float(ts[-1]) - t0) / period))
-            for ep in range(ep_lo, ep_hi + 1):
-                tm = t0 + ep * period
-                if float(ts[0]) <= tm <= float(ts[-1]):
-                    transit_times.append(round(tm, 4))
+            if period > 0:
+                ep_lo = int(math.floor((float(ts[0]) - t0) / period))
+                ep_hi = int(math.ceil((float(ts[-1]) - t0) / period))
+                for ep in range(ep_lo, ep_hi + 1):
+                    tm = t0 + ep * period
+                    if float(ts[0]) <= tm <= float(ts[-1]):
+                        transit_times.append(round(tm, 4))
+        if period <= 0:
+            dips = st_info.get("dips") or [{"t0": t0}]
+            transit_times = [round(float(d["t0"]), 4) for d in dips]
 
-    # 2. Interactive phase-folded curve (odd vs even + binned median curve)
+    # 2. Interactive phase-folded curve (or single-transit zoom when period == 0)
     win_h = max(duration * 24.0 * 3.5, 3.5)
-    win_h = min(win_h, period * 12.0)
+    if period > 0:
+        win_h = min(win_h, period * 12.0)
     odd_h: list[float] = []
     odd_f: list[float] = []
     even_h: list[float] = []
@@ -186,18 +191,28 @@ def build_workbench_payload(
             secondary_bin_h, secondary_bin_f = _compute_binned_fold(
                 sec_phase_h[in_sec], f_all[in_sec], win_h, n_bins=24
             )
+    elif len(t_all) > 0:
+        # Isolated single-transit zoom directly centered on t0
+        phase_h = (t_all - t0) * 24.0
+        in_win = np.abs(phase_h) <= win_h
+        if int(np.sum(in_win)) > 0:
+            ph_w, fl_w = phase_h[in_win], f_all[in_win]
+            bin_h, bin_f = _compute_binned_fold(ph_w, fl_w, win_h, n_bins=40)
+            step = max(1, len(ph_w) // 500)
+            odd_h = [round(float(x), 3) for x in ph_w[::step]]
+            odd_f = [round(float(x), 6) for x in fl_w[::step]]
 
     # 3. Individual transit cutout gallery (up to 8 well-sampled transits across sectors)
     transits: list[dict[str, Any]] = []
-    if len(t_all) > 0 and period > 0:
+    if len(t_all) > 0 and transit_times:
         half_w_days = max(duration * 2.5, 0.12)
         ep_candidates: list[tuple[int, float, int]] = []
-        for tm in transit_times:
+        for idx_tm, tm in enumerate(transit_times):
             idx_lo = int(np.searchsorted(t_all, tm - half_w_days))
             idx_hi = int(np.searchsorted(t_all, tm + half_w_days))
             cnt = idx_hi - idx_lo
-            if cnt >= 12:
-                ep_num = int(round((tm - t0) / period))
+            if cnt >= 10:
+                ep_num = int(round((tm - t0) / period)) if period > 0 else idx_tm
                 ep_candidates.append((ep_num, tm, cnt))
         # Spread evenly across all available transits if > 8
         if len(ep_candidates) > 8:
@@ -270,6 +285,9 @@ def build_workbench_payload(
             "cohort": target.get("cohort", "custom"),
         },
         "vetting": vet_report,
+        "tpf": extra.get("tpf"),
+        "fpp": extra.get("fpp"),
+        "single_transit": st_info or None,
         "plots": {
             "win_hours": round(win_h, 2),
             "duration_hours": round(duration * 24.0, 3),
@@ -361,6 +379,23 @@ def export_discovery_packet(cfg: Config, db: Database, detection_id: int) -> dic
             lines.append(
                 f"- Gaia DR3 `{c['source_id']}`: sep `{c['sep_arcsec']}\"`, G=`{c['g_mag']}` (dG=`{c['delta_mag']:+.2f}`), max blend depth `{c['max_blend_depth']*1e6:.0f} ppm`"
             )
+    if payload.get("tpf"):
+        tpf = payload["tpf"]
+        lines.extend([
+            "",
+            "## Pixel-Level TPF Difference Image",
+            f"- **Verdict**: `{tpf['verdict']}` (Sector {tpf['sector']}, Peak Diff SNR=`{tpf['peak_snr']}`)",
+            f"- **Photocenter Offset**: `{tpf['offset_px']} px` (`{tpf['offset_arcsec']}\"`) from target PSF",
+        ])
+    if payload.get("fpp"):
+        fpp = payload["fpp"]
+        lines.extend([
+            "",
+            f"## Bayesian False-Positive Probability (`{fpp['engine']}`)",
+            f"- **Disposition**: `{fpp['disposition']}`",
+            f"- **P(Planet)**: `{fpp['p_tp']*100:.2f}%` | **FPP**: `{fpp['fpp']*100:.3f}%` | **NFPP**: `{fpp['nfpp']*100:.3f}%`",
+            f"- Breakdown: EB=`{fpp['p_eb']*100:.2f}%`, BEB=`{fpp['p_beb']*100:.2f}%`, NEB=`{fpp['p_neb']*100:.2f}%`",
+        ])
     if d.get("user_notes"):
         lines.extend(["", "## Personal Notes", d["user_notes"]])
 

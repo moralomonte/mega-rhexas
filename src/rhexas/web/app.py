@@ -16,6 +16,8 @@ from .. import __version__
 from ..config import Config, load_config
 from ..db import Database
 from ..fetch import free_gb
+from ..fpp import run_fpp_for_detection
+from ..tpf_vet import run_tpf_vetting_for_detection
 from ..vetting import run_vetting
 from .plots import build_workbench_payload, export_discovery_packet
 from .telemetry import EventHub, JobManager
@@ -48,6 +50,13 @@ class SearchJobRequest(BaseModel):
     auto_vet: bool = True
     with_gaia: bool = True
     enable_tls: bool = True
+
+
+class SingleTransitJobRequest(BaseModel):
+    cohort: str | None = None
+    limit: int | None = Field(default=None, ge=1, le=10000)
+    auto_vet: bool = True
+    with_gaia: bool = True
 
 
 def _serialize_detection_row(row: dict[str, Any], target: dict[str, Any] | None) -> dict[str, Any]:
@@ -228,6 +237,40 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         hub.log(f"Exported discovery packet for detection #{detection_id} -> {paths['export_dir']}")
         return {"ok": True, **paths}
 
+    @app.post("/api/candidates/{detection_id}/tpf")
+    async def api_tpf_candidate(detection_id: int, sector: int | None = None):
+        try:
+            res = await asyncio.to_thread(
+                run_tpf_vetting_for_detection,
+                active_cfg,
+                db,
+                detection_id,
+                sector=sector,
+            )
+            # Refresh FPP automatically using the new pixel-level evidence
+            await asyncio.to_thread(run_fpp_for_detection, db, detection_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        hub.log(
+            f"TPF pixel diff det#{detection_id} TIC {res.tic} S{res.sector}: "
+            f"{res.verdict} (offset={res.offset_px}px / {res.offset_arcsec}\", SNR={res.peak_snr})"
+        )
+        return build_workbench_payload(active_cfg, db, detection_id, period_mult=1.0)
+
+    @app.post("/api/candidates/{detection_id}/fpp")
+    async def api_fpp_candidate(detection_id: int):
+        try:
+            rep = await asyncio.to_thread(run_fpp_for_detection, db, detection_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        hub.log(
+            f"FPP det#{detection_id} TIC {rep.tic}: P(Planet)={rep.p_tp*100:.2f}% "
+            f"FPP={rep.fpp*100:.3f}% ({rep.disposition})"
+        )
+        return build_workbench_payload(active_cfg, db, detection_id, period_mult=1.0)
+
     # ---- Job Control APIs ----
 
     @app.post("/api/jobs/discover")
@@ -268,6 +311,18 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def api_job_vet(only_pending: bool = False, with_gaia: bool = True):
         try:
             return jobs.start_vet(only_pending=only_pending, with_gaia=with_gaia)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+
+    @app.post("/api/jobs/single-transit")
+    async def api_job_single_transit(req: SingleTransitJobRequest):
+        try:
+            return jobs.start_single_transit(
+                cohort=req.cohort or None,
+                limit=req.limit,
+                auto_vet=req.auto_vet,
+                with_gaia=req.with_gaia,
+            )
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
 

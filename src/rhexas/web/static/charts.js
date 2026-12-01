@@ -473,6 +473,73 @@ window.RhexasCharts = (() => {
     return hitSpots;
   }
 
+  function drawTpfDiff(canvas, tpf) {
+    if (!tpf || !tpf.oob_image || !tpf.diff_image) {
+      return drawEmpty(canvas, "Click 'Run TPF Pixel Diff' to fetch SPOC pixel cube & check on-target location");
+    }
+    const { ctx, w, h } = prepCanvas(canvas);
+    const pad = 16;
+    const panelW = Math.floor((w - pad * 3) / 2);
+    const panelH = h - 34;
+
+    function drawHeatmap(img, ap, ox, oy, pw, ph, title, cmap) {
+      const rows = img.length, cols = img[0].length;
+      const cell = Math.min(pw / cols, ph / rows);
+      const gx = ox + (pw - cell * cols) / 2;
+      const gy = oy + (ph - cell * rows) / 2;
+
+      const flat = img.flat().filter(Number.isFinite);
+      const mn = Math.min(...flat), mx = Math.max(...flat);
+      const span = Math.max(mx - mn, 1e-6);
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const v = img[rows - 1 - r][c];
+          const t = Math.max(0, Math.min(1, (v - mn) / span));
+          if (cmap === "diff") {
+            const rr = Math.round(15 + 235 * Math.pow(t, 0.75));
+            const gg = Math.round(25 + 165 * Math.pow(t, 1.2));
+            const bb = Math.round(55 + 190 * (1 - t) * 0.45);
+            ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+          } else {
+            const rr = Math.round(10 + 70 * t);
+            const gg = Math.round(24 + 170 * Math.pow(t, 0.8));
+            const bb = Math.round(50 + 205 * Math.pow(t, 0.7));
+            ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+          }
+          ctx.fillRect(gx + c * cell, gy + r * cell, cell - 0.5, cell - 0.5);
+
+          if (ap && ap[rows - 1 - r] && (ap[rows - 1 - r][c] & 2)) {
+            ctx.strokeStyle = "rgba(255,255,255,0.45)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(gx + c * cell + 0.5, gy + r * cell + 0.5, cell - 1.5, cell - 1.5);
+          }
+        }
+      }
+
+      // Crosshairs: target PSF (emerald) vs difference peak (rose)
+      const toPx = (row, col) => [gx + (col + 0.5) * cell, gy + (rows - 1 - row + 0.5) * cell];
+      const [tx, ty] = toPx(tpf.target_row, tpf.target_col);
+      const [dx, dy] = toPx(tpf.diff_row, tpf.diff_col);
+
+      ctx.strokeStyle = "#34d399";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(tx - 6, ty); ctx.lineTo(tx + 6, ty); ctx.moveTo(tx, ty - 6); ctx.lineTo(tx, ty + 6); ctx.stroke();
+
+      ctx.strokeStyle = "#f43f5e";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(dx, dy, 5.5, 0, Math.PI * 2); ctx.stroke();
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "10.5px ui-monospace, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(title, ox + pw / 2, oy + ph + 14);
+    }
+
+    drawHeatmap(tpf.oob_image, tpf.aperture_grid, pad, 10, panelW, panelH, "Out-of-Transit Star Image (+ Target)", "oob");
+    drawHeatmap(tpf.snr_image || tpf.diff_image, tpf.aperture_grid, pad * 2 + panelW, 10, panelW, panelH, "Transit Diff SNR (○ Dip Origin)", "diff");
+  }
+
   return {
     drawLineSeries,
     drawPhaseFold,
@@ -481,5 +548,6 @@ window.RhexasCharts = (() => {
     drawAperture,
     drawGaiaRadar,
     drawSkyMap,
+    drawTpfDiff,
   };
 })();

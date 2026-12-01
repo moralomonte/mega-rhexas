@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mega-rhexas"
-version = "2.0.0a1"
+version = "2.0.0"
 description = "Personal TESS exoplanet discovery system: fast S3/MAST local light-curve archive, multi-sector BLS+TLS search, automated vetting, and real-time visualization."
 readme = "README.md"
 requires-python = ">=3.11"

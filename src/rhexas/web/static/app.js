@@ -78,6 +78,7 @@
     $("#btnDiscover").disabled = running;
     $("#btnFetch").disabled = running;
     $("#btnSearch").disabled = running;
+    if ($("#btnSingleTransit")) $("#btnSingleTransit").disabled = running;
     $("#btnStop").disabled = !running;
     $("#logoSpin").classList.toggle("spinning", running);
   }
@@ -242,6 +243,20 @@
     } catch (e) { toast(e.message); }
   });
 
+  $("#btnSingleTransit").addEventListener("click", async () => {
+    try {
+      await api("/api/jobs/single-transit", {
+        method: "POST",
+        body: JSON.stringify({
+          cohort: $("#inpSearchCohort").value || null,
+          auto_vet: $("#chkAutoVet").checked,
+          with_gaia: true,
+        }),
+      });
+      toast("Started long-period Single/Duo-Transit hunter");
+    } catch (e) { toast(e.message); }
+  });
+
   $("#btnStop").addEventListener("click", async () => {
     try {
       await api("/api/jobs/stop", { method: "POST" });
@@ -308,6 +323,9 @@
     const d = data.detection;
     const t = data.target;
     const v = data.vetting || {};
+    const tpf = data.tpf || null;
+    const fpp = data.fpp || null;
+    const stInfo = data.single_transit || null;
     const hard = v.hard_flags || [];
     const soft = v.soft_flags || [];
     const cat = v.catalog_match || {};
@@ -316,6 +334,10 @@
       ...(cat.tois || []).map(x => `TOI ${x}`),
       ...(cat.ctois || []).map(x => `CTOI ${x}`),
     ];
+    const periodLabel = d.period > 0 ? `${d.period_display.toFixed(5)} d` : "Single Transit";
+    const aliasHint = (stInfo && stInfo.allowed_periods && stInfo.allowed_periods.length)
+      ? `<div class="mono-xs" style="color:var(--amber);margin-top:4px;">Allowed duo-transit periods (d): ${stInfo.allowed_periods.slice(0, 6).join(", ")}</div>`
+      : "";
 
     const detailEl = $("#wbDetail");
     detailEl.innerHTML = `
@@ -335,11 +357,12 @@
               Dist ${t.dist != null ? Number(t.dist).toFixed(1) : "?"} pc
             </div>
             <div class="metric-grid">
-              <div class="metric-pill"><div class="k">Period</div><div class="v">${d.period_display.toFixed(5)} d</div></div>
+              <div class="metric-pill"><div class="k">Period</div><div class="v">${periodLabel}</div></div>
               <div class="metric-pill"><div class="k">Depth / Rp</div><div class="v">${Math.round(d.depth_ppm)} ppm · ${v.rp_earth != null ? v.rp_earth + "&nbsp;R⊕" : "?"}</div></div>
               <div class="metric-pill"><div class="k">SNR / BLS SDE</div><div class="v">${d.snr} / ${d.sde}</div></div>
               <div class="metric-pill"><div class="k">TLS SDE / Ntr</div><div class="v">${d.tls_sde != null ? d.tls_sde : "—"} / ${d.n_transits}</div></div>
             </div>
+            ${aliasHint}
           </div>
 
           <div>
@@ -354,7 +377,9 @@
             <div class="ctrl-inline" style="margin-top:6px;">
               <button id="btnSaveNotes" class="btn btn-sm btn-cyan">Save Notes</button>
               <button id="btnRevet" class="btn btn-sm btn-ghost">Re-Vet + Gaia</button>
-              <button id="btnExport" class="btn btn-sm btn-emerald">Export Discovery Packet</button>
+              <button id="btnRunTpf" class="btn btn-sm btn-amber">TPF Pixel Diff</button>
+              <button id="btnRunFpp" class="btn btn-sm btn-ghost">Compute FPP</button>
+              <button id="btnExport" class="btn btn-sm btn-emerald">Export Packet</button>
               <a class="btn btn-sm btn-ghost" href="https://exofop.ipac.caltech.edu/tess/target.php?id=${d.tic}" target="_blank" rel="noopener">ExoFOP ↗</a>
             </div>
           </div>
@@ -425,6 +450,46 @@
           </div>
         </div>
       </div>
+
+      <div class="wb-deep-row">
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-head">
+            <div class="card-title">TPF Pixel-Level Difference Image</div>
+            <span class="mono-xs ${tpf ? (tpf.verdict === "on_target" ? "" : "muted") : "muted"}" style="${tpf && tpf.verdict === "on_target" ? "color:var(--emerald)" : tpf && tpf.verdict === "off_target_blend" ? "color:var(--rose)" : ""}">
+              ${tpf ? `${tpf.verdict.toUpperCase()} · S${tpf.sector} · Offset ${tpf.offset_px} px (${tpf.offset_arcsec}") · SNR ${tpf.peak_snr}` : "On-demand SPOC pixel check"}
+            </span>
+          </div>
+          <canvas id="cvWbTpf" height="205"></canvas>
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-head">
+            <div class="card-title">Bayesian False-Positive Probability (FPP / NFPP)</div>
+            <span class="mono-xs muted">${fpp ? fpp.engine : "Not computed yet"}</span>
+          </div>
+          ${fpp ? `
+            <div class="ctrl-inline" style="margin-bottom:6px;">
+              <span class="badge ${fpp.disposition === "validated_planet_like" || fpp.disposition === "promising_candidate" ? "candidate" : fpp.disposition === "likely_false_positive" ? "likely_fp" : "ambiguous"}">${fpp.disposition.replace(/_/g, " ")}</span>
+              <span class="mono-sm">P(Planet) <b>${(fpp.p_tp * 100).toFixed(2)}%</b> · FPP <b>${(fpp.fpp * 100).toFixed(2)}%</b> · NFPP <b>${(fpp.nfpp * 100).toFixed(2)}%</b></span>
+            </div>
+            <div class="fpp-bar">
+              <div class="fpp-seg-tp" style="width:${(fpp.p_tp * 100).toFixed(1)}%"></div>
+              <div class="fpp-seg-eb" style="width:${(fpp.p_eb * 100).toFixed(1)}%"></div>
+              <div class="fpp-seg-beb" style="width:${(fpp.p_beb * 100).toFixed(1)}%"></div>
+              <div class="fpp-seg-neb" style="width:${(fpp.p_neb * 100).toFixed(1)}%"></div>
+            </div>
+            <div class="fpp-legend">
+              <span style="color:var(--emerald)">TP ${(fpp.p_tp*100).toFixed(1)}%</span>
+              <span style="color:var(--amber)">EB ${(fpp.p_eb*100).toFixed(1)}%</span>
+              <span style="color:var(--violet)">BEB ${(fpp.p_beb*100).toFixed(1)}%</span>
+              <span style="color:var(--rose)">NEB ${(fpp.p_neb*100).toFixed(1)}%</span>
+            </div>
+            <div class="flag-list">
+              ${(fpp.evidence_notes || []).slice(0, 5).map(n => `<div class="mono-xs muted">• ${n}</div>`).join("")}
+            </div>
+          ` : `<div class="muted mono-xs" style="padding:20px 0;">Click <b>Compute FPP</b> (or <b>TPF Pixel Diff</b>) above to score Planet vs. EB / BEB / NEB probabilities.</div>`}
+        </div>
+      </div>
     `;
 
     // Wire buttons inside detail view
@@ -458,8 +523,26 @@
         toast(`Exported to ${res.export_dir}`);
       } catch (e) { toast(e.message); }
     });
+    detailEl.querySelector("#btnRunTpf").addEventListener("click", async () => {
+      toast("Downloading SPOC TPF from AWS S3 & computing pixel difference image…");
+      try {
+        const fresh = await api(`/api/candidates/${d.id}/tpf`, { method: "POST" });
+        state.detail = fresh;
+        renderWorkbench(fresh);
+        loadCandidates();
+        toast(`TPF pixel diff: ${fresh.tpf?.verdict} (${fresh.tpf?.offset_px} px)`);
+      } catch (e) { toast(e.message); }
+    });
+    detailEl.querySelector("#btnRunFpp").addEventListener("click", async () => {
+      try {
+        const fresh = await api(`/api/candidates/${d.id}/fpp`, { method: "POST" });
+        state.detail = fresh;
+        renderWorkbench(fresh);
+        toast(`FPP: ${(fresh.fpp.fpp * 100).toFixed(2)}% (${fresh.fpp.disposition})`);
+      } catch (e) { toast(e.message); }
+    });
 
-    // Draw all 5 diagnostic canvases
+    // Draw all diagnostic canvases
     RhexasCharts.drawPhaseFold($("#cvWbFold"), data.plots.fold, {
       winHours: data.plots.win_hours,
       durationHours: data.plots.duration_hours,
@@ -469,6 +552,7 @@
     RhexasCharts.drawTimeline($("#cvWbTimeline"), data.plots.timeline);
     RhexasCharts.drawAperture($("#cvWbAperture"), data.plots.aperture.grid);
     RhexasCharts.drawGaiaRadar($("#cvWbGaia"), v.blend_contaminants || []);
+    RhexasCharts.drawTpfDiff($("#cvWbTpf"), tpf);
   }
 
   async function saveVerdict(id, verdict) {

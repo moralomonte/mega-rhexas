@@ -37,6 +37,11 @@ venv\Scripts\rhexas.exe candidates
 
 # Launch the real-time Mission Console & Candidate Workbench in your browser
 venv\Scripts\rhexas.exe ui
+
+# Deep hunting upgrades (long-period single/duo transits, TPF pixel diff, Bayesian FPP)
+venv\Scripts\rhexas.exe single-transit --cohort mdwarf --auto-vet
+venv\Scripts\rhexas.exe tpf-vet 3
+venv\Scripts\rhexas.exe fpp 3
 ```
 
 ## Roadmap
@@ -44,4 +49,4 @@ venv\Scripts\rhexas.exe ui
 - **Phase 1 (Done)**: Clean v2 core, SQLite WAL inventory, M/K-dwarf target catalog builder, and fast S3/MAST compact local archive (SPOC + QLP).
 - **Phase 2 (Done)**: Multi-sector gap-aware biweight detrending, multiprocessing two-pass BLS → TLS search engine, and automated vetting (NASA Confirmed/TOI + ExoFOP CTOI + Gaia DR3 blend/RUWE + EB/starspot/centroid checks).
 - **Phase 3 (Done)**: FastAPI + WebSocket live Mission Console, interactive Candidate Workbench (odd/even phase fold, `0.5×/1×/2×P` toggle, individual transit stack, SPOC aperture & Gaia DR3 radar, keyboard triage, one-click discovery packet export), and Archive browser.
-- **Phase 4 (Next)**: Single/duo-transit long-period hunter, on-demand TPF pixel difference imaging, and TRICERATOPS FPP scoring.
+- **Phase 4 (Done)**: Single/duo-transit long-period hunter with multi-sector period-alias elimination, on-demand SPOC Target Pixel File (TPF) pixel-level difference imaging, and Bayesian FPP/NFPP scoring.

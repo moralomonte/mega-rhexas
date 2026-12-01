@@ -320,6 +320,22 @@ kbd {
 
 .wb-plots-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; margin-top: 12px; }
 .wb-diag-row { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 14px; margin-top: 12px; }
+.wb-deep-row { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; margin-top: 12px; }
+
+.fpp-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: #162138;
+  margin: 8px 0;
+  border: 1px solid var(--border);
+}
+.fpp-seg-tp { background: var(--emerald); }
+.fpp-seg-eb { background: var(--amber); }
+.fpp-seg-beb { background: var(--violet); }
+.fpp-seg-neb { background: var(--rose); }
+.fpp-legend { display: flex; gap: 10px; flex-wrap: wrap; font-family: var(--mono); font-size: 11px; margin-bottom: 8px; }
 
 .flag-list { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
 .flag-chip {

@@ -65,3 +65,16 @@ crowdsap_min = 0.80
 gaia_radius_arcsec = 42.0
 gaia_ruwe_max = 1.4
 
+[single_transit]
+# Trial durations for long-period single/duo-transit matched filter (days)
+durations_days = [0.06, 0.10, 0.15, 0.22, 0.32, 0.45]
+snr_min = 9.0
+depth_min = 0.0008
+depth_max = 0.06
+min_in_points = 5
+edge_buffer_days = 0.25
+min_symmetry = 0.45
+min_duo_period_days = 10.0
+max_dips_per_star = 3
+
+

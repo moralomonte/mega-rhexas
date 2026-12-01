@@ -22,6 +22,7 @@ from ..fetch import (
     list_sector_items_from_s3,
 )
 from ..search import DetectionCandidate, run_search
+from ..single_transit import SingleTransitResult, run_single_transit_search
 from ..targets import discover_mk_dwarfs_in_sector, parse_tics_text
 from ..vetting import run_vetting
 
@@ -353,3 +354,59 @@ class JobManager:
             return f"Vetted {len(reps)} detection(s)"
 
         return self._start_thread("vet", label, _work)
+
+    def start_single_transit(
+        self,
+        *,
+        cohort: str | None = None,
+        limit: int | None = None,
+        auto_vet: bool = True,
+        with_gaia: bool = True,
+    ) -> dict[str, Any]:
+        label = f"Long-period single/duo-transit hunt ({cohort or 'all archived'})"
+
+        def _work() -> str:
+            t0 = time.perf_counter()
+
+            def _on_res(res: SingleTransitResult, done: int, total: int) -> None:
+                elapsed = max(time.perf_counter() - t0, 0.01)
+                self._update(
+                    done=done,
+                    total=total,
+                    hits=self._state.hits + (1 if res.passed else 0),
+                    rate=round(done / elapsed, 2),
+                    message=f"Single/duo scan TIC {res.tic} ({done}/{total})",
+                )
+                if res.passed and res.dips:
+                    d0 = res.dips[0]
+                    self.hub.log(
+                        f"{res.kind.upper()}: TIC {res.tic} S{d0.sector} t0={d0.t0:.3f} "
+                        f"dur={d0.duration*24:.1f}h depth={d0.depth*1e6:.0f}ppm SNR={d0.snr:.1f}",
+                        level="hit",
+                    )
+
+            summary = run_single_transit_search(
+                self.cfg,
+                self.db,
+                cohort=cohort,
+                limit=limit,
+                stop_check=self._stop_event.is_set,
+                on_result=_on_res,
+            )
+            total_hits = summary.single_found + summary.duo_found
+            vet_note = ""
+            if auto_vet and total_hits > 0 and not self._stop_event.is_set():
+                reps = run_vetting(
+                    self.cfg,
+                    self.db,
+                    run_id=summary.run_id,
+                    only_pending=True,
+                    with_gaia=with_gaia,
+                )
+                vet_note = f"; vetted {len(reps)}"
+            return (
+                f"Run #{summary.run_id}: scanned {summary.targets_searched} stars in {summary.elapsed_s:.1f}s — "
+                f"{summary.single_found} single, {summary.duo_found} duo{vet_note}"
+            )
+
+        return self._start_thread("single_transit", label, _work)

@@ -19,13 +19,16 @@ from .fetch import (
     free_gb,
     list_sector_items_from_s3,
 )
+from .fpp import run_fpp_for_detection
 from .search import DetectionCandidate, run_search
+from .single_transit import SingleTransitResult, run_single_transit_search
 from .targets import (
     add_custom_tics,
     discover_mk_dwarfs_in_sector,
     parse_tics_file,
     parse_tics_text,
 )
+from .tpf_vet import run_tpf_vetting_for_detection
 from .vetting import run_vetting
 
 
@@ -385,6 +388,75 @@ def _cmd_ui(cfg: Config, _db: Database, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_single_transit(cfg: Config, db: Database, args: argparse.Namespace) -> int:
+    tics: list[int] | None = None
+    if args.tics or args.tics_file:
+        tics = []
+        if args.tics:
+            tics.extend(parse_tics_text(args.tics))
+        if args.tics_file:
+            tics.extend(parse_tics_file(args.tics_file))
+
+    def _on_res(res: SingleTransitResult, done: int, total: int) -> None:
+        if res.passed and res.dips:
+            d0 = res.dips[0]
+            alias_txt = f" aliases={res.allowed_periods[:4]}" if res.allowed_periods else ""
+            print(
+                f"  [{res.kind.upper()} {done}/{total}] TIC {res.tic} S{d0.sector}: "
+                f"t0={d0.t0:.4f} dur={d0.duration*24:.1f}h depth={d0.depth*1e6:.0f}ppm "
+                f"SNR={d0.snr:.1f} sym={d0.symmetry_ratio:.2f}{alias_txt}",
+                flush=True,
+            )
+
+    summary = run_single_transit_search(
+        cfg,
+        db,
+        tics=tics,
+        cohort=args.cohort,
+        limit=args.limit,
+        procs=args.procs,
+        on_result=_on_res,
+    )
+    print(
+        f"Single/duo-transit run #{summary.run_id} finished in {summary.elapsed_s:.2f}s: "
+        f"searched={summary.targets_searched}, single={summary.single_found}, "
+        f"duo={summary.duo_found}, errors={summary.errors}"
+    )
+    if args.auto_vet and (summary.single_found + summary.duo_found) > 0:
+        reports = run_vetting(cfg, db, run_id=summary.run_id, only_pending=True, with_gaia=not args.no_gaia)
+        for rep in reports:
+            print(f"  det#{rep.detection_id} TIC {rep.tic}: [{rep.verdict}] score={rep.score:.1f}")
+    return 0
+
+
+def _cmd_tpf_vet(cfg: Config, db: Database, args: argparse.Namespace) -> int:
+    res = run_tpf_vetting_for_detection(cfg, db, args.detection_id, sector=args.sector)
+    print(
+        f"TPF Difference Image — TIC {res.tic} Sector {res.sector} ({res.tpf_file}):\n"
+        f"  Verdict       : {res.verdict}\n"
+        f"  Frames        : {res.n_in_frames} in-transit, {res.n_out_frames} out-of-transit\n"
+        f"  Peak Diff SNR : {res.peak_snr:.2f}\n"
+        f"  Target PSF    : row={res.target_row:.2f}, col={res.target_col:.2f}\n"
+        f"  Diff Peak     : row={res.diff_row:.2f}, col={res.diff_col:.2f}\n"
+        f"  Offset        : {res.offset_px:.3f} px ({res.offset_arcsec:.1f}\")"
+    )
+    return 0
+
+
+def _cmd_fpp(cfg: Config, db: Database, args: argparse.Namespace) -> int:
+    rep = run_fpp_for_detection(db, args.detection_id)
+    print(
+        f"Bayesian FPP Report ({rep.engine}) — det#{rep.detection_id} TIC {rep.tic}:\n"
+        f"  Disposition : {rep.disposition}\n"
+        f"  P(Planet)   : {rep.p_tp*100:.2f}%\n"
+        f"  FPP         : {rep.fpp*100:.3f}%  (EB={rep.p_eb*100:.2f}%, BEB={rep.p_beb*100:.2f}%, NEB={rep.p_neb*100:.2f}%)\n"
+        f"  NFPP        : {rep.nfpp*100:.3f}%"
+    )
+    for note in rep.evidence_notes:
+        print(f"    - {note}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rhexas",
@@ -474,6 +546,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--port", type=int, default=8080, help="Port (default: 8080)")
     p_ui.add_argument("--no-browser", action="store_true", help="Do not auto-open browser window")
     p_ui.set_defaults(handler=_cmd_ui)
+
+    # single-transit
+    p_st = sub.add_parser("single-transit", help="Hunt long-period single- and duo-transit events across archived stars")
+    p_st.add_argument("--cohort", default=None, help="Filter archived targets by cohort")
+    p_st.add_argument("--tics", default=None, help="Comma/space-separated TIC IDs")
+    p_st.add_argument("--tics-file", type=Path, default=None, help="File with TIC IDs")
+    p_st.add_argument("--limit", type=int, default=None, help="Max targets to scan")
+    p_st.add_argument("--procs", type=int, default=None, help="Worker processes")
+    p_st.add_argument("--auto-vet", action="store_true", help="Automatically vet single/duo detections")
+    p_st.add_argument("--no-gaia", action="store_true", help="Skip Gaia DR3 query during --auto-vet")
+    p_st.set_defaults(handler=_cmd_single_transit)
+
+    # tpf-vet
+    p_tpf = sub.add_parser("tpf-vet", help="On-demand SPOC Target Pixel File (TPF) difference imaging for a detection")
+    p_tpf.add_argument("detection_id", type=int, help="Detection ID from `rhexas candidates`")
+    p_tpf.add_argument("--sector", type=int, default=None, help="Specific SPOC sector (default: latest SPOC sector)")
+    p_tpf.set_defaults(handler=_cmd_tpf_vet)
+
+    # fpp
+    p_fpp = sub.add_parser("fpp", help="Compute Bayesian False-Positive Probability (FPP/NFPP) for a detection")
+    p_fpp.add_argument("detection_id", type=int, help="Detection ID from `rhexas candidates`")
+    p_fpp.set_defaults(handler=_cmd_fpp)
 
     return p
 

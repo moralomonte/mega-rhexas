@@ -68,6 +68,19 @@ class VetConfig:
 
 
 @dataclass(frozen=True)
+class SingleTransitConfig:
+    durations_days: tuple[float, ...] = (0.06, 0.10, 0.15, 0.22, 0.32, 0.45)
+    snr_min: float = 9.0
+    depth_min: float = 0.0008
+    depth_max: float = 0.06
+    min_in_points: int = 5
+    edge_buffer_days: float = 0.25
+    min_symmetry: float = 0.45
+    min_duo_period_days: float = 10.0
+    max_dips_per_star: int = 3
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     archive: ArchiveConfig = field(default_factory=ArchiveConfig)
@@ -75,6 +88,7 @@ class Config:
     targets: TargetFilterConfig = field(default_factory=TargetFilterConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
     vet: VetConfig = field(default_factory=VetConfig)
+    single_transit: SingleTransitConfig = field(default_factory=SingleTransitConfig)
 
     @property
     def data_dir(self) -> Path:
@@ -158,6 +172,7 @@ def load_config(config_path: Path | str | None = None) -> Config:
     tgt_raw = raw.get("targets", {})
     srch_raw = raw.get("search", {})
     vet_raw = raw.get("vet", {})
+    st_raw = raw.get("single_transit", {})
 
     data_dir_str = os.environ.get("RHEXAS_DATA_DIR") or str(arch_raw.get("data_dir", "data"))
     archive = ArchiveConfig(
@@ -219,4 +234,26 @@ def load_config(config_path: Path | str | None = None) -> Config:
         gaia_ruwe_max=float(vet_raw.get("gaia_ruwe_max", 1.4)),
     )
 
-    return Config(root=root, archive=archive, fetch=fetch, targets=targets, search=search, vet=vet)
+    st_durs_raw = st_raw.get("durations_days")
+    st_durs = tuple(float(x) for x in st_durs_raw) if st_durs_raw else SingleTransitConfig.durations_days
+    single_transit = SingleTransitConfig(
+        durations_days=st_durs,
+        snr_min=float(st_raw.get("snr_min", 9.0)),
+        depth_min=float(st_raw.get("depth_min", 0.0008)),
+        depth_max=float(st_raw.get("depth_max", 0.06)),
+        min_in_points=int(st_raw.get("min_in_points", 5)),
+        edge_buffer_days=float(st_raw.get("edge_buffer_days", 0.25)),
+        min_symmetry=float(st_raw.get("min_symmetry", 0.45)),
+        min_duo_period_days=float(st_raw.get("min_duo_period_days", 10.0)),
+        max_dips_per_star=int(st_raw.get("max_dips_per_star", 3)),
+    )
+
+    return Config(
+        root=root,
+        archive=archive,
+        fetch=fetch,
+        targets=targets,
+        search=search,
+        vet=vet,
+        single_transit=single_transit,
+    )
