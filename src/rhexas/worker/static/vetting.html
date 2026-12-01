@@ -25,6 +25,17 @@ tr.pick{cursor:pointer}tr.pick:hover{background:rgba(255,255,255,.04)}tr.on{back
 .badge.fail{color:#fca5a5;border-color:#f8717166;background:#f8717122}
 .badge.unavailable,.badge.pending,.badge.running{color:var(--mut)}
 .v-known{color:#67e8f9}.v-fp{color:#fca5a5}.v-review{color:#fcd34d}.v-pass{color:#6ee7b7}
+.pill{display:inline-block;max-width:220px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--bd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
+.pill.p-known{color:#67e8f9;border-color:#67e8f988;background:#22d3ee18}
+.pill.p-binary{color:#f9a8d4;border-color:#f472b688;background:#f472b622}
+.pill.p-blend{color:#c4b5fd;border-color:#a78bfa88;background:#a78bfa22}
+.pill.p-instrument{color:#fdba74;border-color:#fb923c88;background:#fb923c22}
+.pill.p-follow_up{color:#6ee7b7;border-color:#34d39977;background:#34d39922}
+.mut{color:var(--mut)}
+.person-review{margin-top:14px;padding-top:12px;border-top:1px solid var(--bd)}
+.person-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.person-form select,.person-form textarea{flex:1 1 180px;background:rgba(0,0,0,.25);border:1px solid var(--bd);color:var(--tx);border-radius:9px;padding:6px 10px;font:inherit;font-size:13px}
+.person-form textarea{min-height:52px;resize:vertical}
 .checks{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .check{border:1px solid var(--bd);border-radius:14px;padding:10px 12px;background:rgba(255,255,255,.03)}
 .check b{display:block;margin-bottom:4px}
@@ -60,7 +71,7 @@ canvas{width:100%;display:block}
 <p class="err" id="msg"></p>
 <table>
 <thead><tr>
-<th>TIC</th><th>Sector</th><th>Period</th><th>Depth</th><th>SNR</th><th>Verdict</th><th>Vetted</th>
+<th>TIC</th><th>Sector</th><th>Period</th><th>Depth</th><th>SNR</th><th>Verdict</th><th>Person review</th><th>Vetted</th>
 </tr></thead>
 <tbody id="rows"></tbody>
 </table>
@@ -77,6 +88,16 @@ canvas{width:100%;display:block}
 <div class="cv h280"><canvas id="plot"></canvas></div>
 <div class="checks" id="checks"></div>
 <div class="links" id="links"></div>
+<div class="person-review" id="person-box">
+<h3 style="margin:0 0 8px;font-size:14px;font-weight:600">Person review</h3>
+<div class="person-form">
+<select id="pverdict" aria-label="Person verdict"></select>
+<textarea id="pnote" rows="2" placeholder="Note (optional)"></textarea>
+<button class="btn" id="psave" type="button">Save</button>
+<button class="btn" id="pclear" type="button">Clear</button>
+</div>
+<p class="note" id="pstatus"></p>
+</div>
 </section>
 </div>
 <script>
@@ -100,6 +121,13 @@ function setup(cv){
 function esc(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function safeUrl(value){try{const url=new URL(value);if(url.protocol==='https:'||url.protocol==='http:')return url.href}catch(e){}return ''}
 const VERDICTS=['Known object','Likely false positive','Needs review','Passed automated checks'];
+const PERSON_VERDICTS=[
+  {id:'known',label:'Reviewed: known object'},
+  {id:'binary',label:'Reviewed: binary'},
+  {id:'blend',label:'Reviewed: blend'},
+  {id:'instrument',label:'Reviewed: instrument effect'},
+  {id:'follow_up',label:'Worth follow-up'}
+];
 let FILTER='all', ROWS=[], OPEN=null, ENABLED=false;
 function badge(status){
   const name=String(status||'pending');
@@ -148,12 +176,26 @@ function verdictText(row){
   if(row.state==='pending')return 'Queued';
   return '–';
 }
+function paintPersonOptions(selected){
+  const opts=['<option value="">— No person review —</option>'].concat(
+    PERSON_VERDICTS.map(v=>`<option value="${esc(v.id)}">${esc(v.label)}</option>`)
+  );
+  $('pverdict').innerHTML=opts.join('');
+  if(selected)$('pverdict').value=selected;
+}
+function personPill(row){
+  if(!row.person_verdict)return '<span class="mut">–</span>';
+  const label=row.person_label||row.person_verdict;
+  const note=row.person_note?` title="${esc(row.person_note)}"`:'';
+  return `<span class="pill p-${esc(row.person_verdict)}"${note}>${esc(label)}</span>`;
+}
 function paintFilters(){
-  const names=['all',...VERDICTS];
-  $('filters').innerHTML=names.map(name=>{
-    const on=FILTER===name?' on':'';
-    const label=name==='all'?'All':name;
-    return `<button class="btn${on}" type="button" data-v="${name}">${label}</button>`;
+  const names=[{v:'all',l:'All'},{v:'unreviewed',l:'Unreviewed'}];
+  VERDICTS.forEach(v=>names.push({v,l:v}));
+  PERSON_VERDICTS.forEach(v=>names.push({v:`person:${v.id}`,l:v.label}));
+  $('filters').innerHTML=names.map(item=>{
+    const on=FILTER===item.v?' on':'';
+    return `<button class="btn${on}" type="button" data-v="${esc(item.v)}">${esc(item.l)}</button>`;
   }).join('');
   $('filters').querySelectorAll('button').forEach(btn=>{
     btn.onclick=()=>{FILTER=btn.dataset.v;paintFilters();paintRows()};
@@ -161,12 +203,14 @@ function paintFilters(){
 }
 function shown(){
   if(FILTER==='all')return ROWS;
+  if(FILTER==='unreviewed')return ROWS.filter(row=>row.verdict==='Needs review'&&!row.person_verdict);
+  if(FILTER.startsWith('person:')){const key=FILTER.slice(7);return ROWS.filter(row=>row.person_verdict===key);}
   return ROWS.filter(row=>row.verdict===FILTER);
 }
 function paintRows(){
   const rows=shown();
   if(!rows.length){
-    $('rows').innerHTML='<tr><td class="empty" colspan="7">No candidates in this filter.</td></tr>';
+    $('rows').innerHTML='<tr><td class="empty" colspan="8">No candidates in this filter.</td></tr>';
     return;
   }
   $('rows').innerHTML=rows.map(row=>{
@@ -176,7 +220,9 @@ function paintRows(){
       <td class="num">${esc(row.tic)}</td><td class="num">${esc(row.sector)}</td>
       <td class="num">${esc(period(row.period))}</td><td class="num">${esc(ppm(row.depth))}</td>
       <td class="num">${esc(snr(row.snr))}</td>
-      <td class="${vclass(row.verdict)}">${esc(v)}</td><td class="num">${esc(when(row.vetted_at))}</td></tr>`;
+      <td class="${vclass(row.verdict)}">${esc(v)}</td>
+      <td>${personPill(row)}</td>
+      <td class="num">${esc(when(row.vetted_at))}</td></tr>`;
   }).join('');
   $('rows').querySelectorAll('tr.pick').forEach(tr=>{
     tr.onclick=()=>openDetail(+tr.dataset.tic,+tr.dataset.sector);
@@ -242,7 +288,29 @@ function paintDetail(detail){
   $('links').innerHTML=order.filter(([key])=>safeUrl(links[key])).map(([key,label])=>`<a href="${esc(safeUrl(links[key]))}" target="_blank" rel="noopener">${label}</a>`).join('');
   $('rerun').disabled=!ENABLED;
   $('export').disabled=!detail.checks||!detail.checks.length;
+  paintPersonOptions(detail.person_verdict||'');
+  $('pnote').value=detail.person_note||'';
+  $('pstatus').textContent=detail.person_updated_at?`Saved ${when(detail.person_updated_at)}`:'';
 }
+async function savePerson(clear){
+  if(!OPEN)return;
+  $('pstatus').textContent='';
+  $('msg').textContent='';
+  const verdict=clear?null:($('pverdict').value||null);
+  if(!clear&&!verdict){$('pstatus').textContent='Choose a verdict or use Clear.';return}
+  const body={tic:OPEN.tic,sector:OPEN.sector,verdict:clear?null:verdict,note:$('pnote').value||''};
+  try{
+    const res=await fetch('/api/vetting/person-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const payload=await res.json();
+    if(!payload.ok){$('pstatus').textContent=payload.error||'Save failed.';return}
+    $('pstatus').textContent=clear?'Cleared.':`Saved ${when(payload.person_updated_at)}.`;
+    await refresh();
+  }catch(err){
+    $('pstatus').textContent='Save did not complete.';
+  }
+}
+$('psave').onclick=()=>savePerson(false);
+$('pclear').onclick=()=>savePerson(true);
 async function openDetail(tic, sector){
   OPEN={tic, sector};
   paintRows();
@@ -309,7 +377,9 @@ async function refresh(){
   $('disc').textContent=body.disclaimer||'';
   const bytes=body.cache_bytes||0;
   const mb=bytes<1e6?(bytes/1e3).toFixed(0)+' KB':(bytes/1e6).toFixed(1)+' MB';
-  $('meta').textContent=`${(body.candidates||[]).length} candidates · catalog cache ${mb}. Results stay on this computer.`;
+  const need=body.need_review_count??(body.candidates||[]).filter(r=>r.verdict==='Needs review').length;
+  const unrev=body.unreviewed_count??(body.candidates||[]).filter(r=>r.verdict==='Needs review'&&!r.person_verdict).length;
+  $('meta').textContent=`${need} need review · ${unrev} unreviewed · ${(body.candidates||[]).length} candidates · catalog cache ${mb}. Results stay on this computer.`;
   ROWS=body.candidates||[];
   paintRows();
   if(OPEN){
@@ -318,6 +388,7 @@ async function refresh(){
   }
 }
 paintFilters();
+paintPersonOptions('');
 const start=new URLSearchParams(location.hash.replace(/^#/,''));
 if(start.get('tic')&&start.get('sector'))OPEN={tic:+start.get('tic'),sector:+start.get('sector')};
 refresh().catch(()=>{$('msg').textContent='The vetting list did not load.'});

@@ -169,7 +169,10 @@ def build_parser() -> argparse.ArgumentParser:
     _dashboard_flags(p)
 
     from .coord.cli import add_subcommands, config_parent
+    from .worker.vetting.review_cli import add_subcommands as add_review_subcommands
+
     parent = config_parent()
+    add_review_subcommands(sub)
     p = sub.add_parser("coord", parents=[parent], help="Friends-beta coordinator: init, enroll, tokens, serve")
     add_subcommands(p.add_subparsers(dest="coord_cmd", required=True), parent)
     return parser
@@ -311,6 +314,9 @@ def _dispatch(args, cfg: Config) -> int:
     if cmd == "worker-dashboard":
         from .worker.dashboard import run_attached
         return run_attached(cfg, args)
+    if cmd == "review":
+        from .worker.vetting.review_cli import run as review_run
+        return review_run(cfg, args)
     if cmd == "dashboard":
         from .dashboard_cmd import launch, launch_all, stop
         if args.stop:

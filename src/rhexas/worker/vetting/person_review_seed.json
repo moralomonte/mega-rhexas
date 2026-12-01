@@ -1,0 +1,19 @@
+[
+  {"tic": 230069712, "sector": 83, "verdict": "known", "note": "Blend with known EB ASASSN-V J161253.49+700553.5 at 38.8\" (P = 2x); target also in TESS EB catalog"},
+  {"tic": 295895112, "sector": 83, "verdict": "known", "note": "Blend with known EB ASASSN-V J201705.06+534358.6 at 66.5\", same period"},
+  {"tic": 199010369, "sector": 83, "verdict": "known", "note": "TESS EB catalog P 4.099 d; SIMBAD double, Gaia SB*"},
+  {"tic": 199549116, "sector": 83, "verdict": "known", "note": "HD 144653, TESS EB catalog P 1.586 d; SIMBAD double"},
+  {"tic": 219872720, "sector": 83, "verdict": "binary", "note": "Gaia RUWE 36.8, non-single star"},
+  {"tic": 287149917, "sector": 83, "verdict": "binary", "note": "RUWE 8.97, secondary 5.9 sigma"},
+  {"tic": 259171171, "sector": 83, "verdict": "binary", "note": "Secondary 7.9 sigma, Gaia variable"},
+  {"tic": 235709764, "sector": 83, "verdict": "binary", "note": "Secondary 8.9 sigma, V-shaped"},
+  {"tic": 198416967, "sector": 83, "verdict": "binary", "note": "R* 3.4 Rsun at P 0.81 d, transit implausible; stellar variability or contact EB"},
+  {"tic": 341813887, "sector": 83, "verdict": "binary", "note": "Near-contact geometry, leans contact EB/ellipsoidal"},
+  {"tic": 232631226, "sector": 83, "verdict": "binary", "note": "Secondary 5.5 sigma, leans EB"},
+  {"tic": 229439220, "sector": 83, "verdict": "binary", "note": "Secondary 6.6 sigma, half period fits equally; leans EB"},
+  {"tic": 229401727, "sector": 83, "verdict": "binary", "note": "Nov 30 LC+pixel check: depth 3.0%, V-shaped, odd/even 5 sigma, double period 3.0107 d fits; likely grazing EB"},
+  {"tic": 230384009, "sector": 83, "verdict": "blend", "note": "Neighbor TIC 230384010 at 13.6\" (RUWE 6.81) not ruled out"},
+  {"tic": 229507849, "sector": 83, "verdict": "blend", "note": "Companion at 0.73\", RUWE 5.13, TIC SPLIT"},
+  {"tic": 217376260, "sector": 83, "verdict": "blend", "note": "Centroid shift 4.5 sigma, neighbors at 36-40\""},
+  {"tic": 229591303, "sector": 83, "verdict": "instrument", "note": "Period 6.83 d near half the TESS orbit (13.7 d)"}
+]

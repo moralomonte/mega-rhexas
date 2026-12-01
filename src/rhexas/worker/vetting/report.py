@@ -45,6 +45,13 @@ def render_markdown(detail: dict) -> str:
         "",
         f"**Verdict:** {detail.get('verdict') or 'Not vetted yet'}",
         "",
+    ]
+    if detail.get("person_label") or detail.get("person_verdict"):
+        lines.append(f"**Person review:** {detail.get('person_label') or detail.get('person_verdict')}")
+        if detail.get("person_note"):
+            lines.append(f"- Note: {detail.get('person_note')}")
+        lines.append("")
+    lines += [
         "These notes describe checks that already ran on this computer. They are not a discovery claim.",
         "",
         "## Signal",
@@ -101,6 +108,10 @@ def render_json(detail: dict) -> str:
         "radius": detail.get("radius"),
         "mass": detail.get("mass"),
         "vetted_at": detail.get("vetted_at"),
+        "person_verdict": detail.get("person_verdict"),
+        "person_label": detail.get("person_label"),
+        "person_note": detail.get("person_note"),
+        "person_updated_at": detail.get("person_updated_at"),
         "checks": detail.get("checks") or [],
         "links": detail.get("links") or {},
         "plot": detail.get("plot"),
