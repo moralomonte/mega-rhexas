@@ -526,6 +526,58 @@ kbd {
 .verdict-bar { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 .empty-state { padding: 48px 24px; text-align: center; color: var(--muted); }
 
+/* ---- Workbench Loading State ---- */
+.wb-main { position: relative; min-height: 260px; }
+.wb-loading-bar {
+  position: sticky;
+  top: 68px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: rgba(13, 20, 36, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+.wb-loading-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: #bae6fd;
+}
+.wb-spinner {
+  width: 20px;
+  height: 20px;
+  animation: spin 1.6s linear infinite;
+}
+.wb-indet-track {
+  height: 4px;
+  background: #162138;
+  border-radius: 99px;
+  overflow: hidden;
+  position: relative;
+}
+.wb-indet-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, var(--cyan), var(--emerald), transparent);
+  border-radius: 99px;
+  animation: sweepLoad 1.15s ease-in-out infinite;
+}
+@keyframes sweepLoad {
+  0% { left: -40%; }
+  100% { left: 105%; }
+}
+.wb-dimmed { opacity: 0.45; pointer-events: none; transition: opacity 0.15s ease; }
+
 /* ---- Tables ---- */
 .table-wrap { overflow-x: auto; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }

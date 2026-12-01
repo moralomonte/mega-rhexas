@@ -5,6 +5,7 @@
     pauseVisuals: false,
     candidates: [],
     selectedId: null,
+    selectSeq: 0,
     detail: null,
     periodMult: 1.0,
     showSecondary: false,
@@ -389,15 +390,52 @@
     }
   }
 
+  function showWorkbenchLoading(label) {
+    const detailEl = $("#wbDetail");
+    if (!detailEl) return;
+    let bar = detailEl.querySelector(".wb-loading-bar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.className = "wb-loading-bar";
+      bar.innerHTML = `
+        <div class="wb-loading-row">
+          <img class="wb-spinner" src="/assets/triskelion.svg" alt="" />
+          <span class="wb-loading-text"></span>
+        </div>
+        <div class="wb-indet-track"><div class="wb-indet-fill"></div></div>
+      `;
+      detailEl.prepend(bar);
+    }
+    bar.querySelector(".wb-loading-text").textContent = label;
+    Array.from(detailEl.children).forEach(ch => {
+      if (ch !== bar) ch.classList.add("wb-dimmed");
+    });
+  }
+
+  function hideWorkbenchLoading() {
+    const detailEl = $("#wbDetail");
+    if (!detailEl) return;
+    const bar = detailEl.querySelector(".wb-loading-bar");
+    if (bar) bar.remove();
+    Array.from(detailEl.children).forEach(ch => ch.classList.remove("wb-dimmed"));
+  }
+
   async function selectCandidate(id, periodMult = 1.0) {
     state.selectedId = id;
     state.periodMult = periodMult;
+    const seq = ++state.selectSeq;
     renderCandidateList();
+    const cand = state.candidates.find(c => c.id === id);
+    const ticLabel = cand ? `TIC ${cand.tic}` : `#${id}`;
+    const multTxt = periodMult !== 1.0 ? ` (${periodMult}×P fold)` : "";
+    showWorkbenchLoading(`Loading & detrending multi-sector light curves for ${ticLabel}${multTxt}…`);
     try {
       const data = await api(`/api/candidates/${id}?period_mult=${periodMult}`);
+      if (seq !== state.selectSeq) return; // User clicked another star while loading
       state.detail = data;
       renderWorkbench(data);
     } catch (e) {
+      if (seq === state.selectSeq) hideWorkbenchLoading();
       toast(e.message);
     }
   }
@@ -590,39 +628,41 @@
       saveVerdict(d.id, d.user_verdict || "unreviewed");
     });
     detailEl.querySelector("#btnRevet").addEventListener("click", async () => {
-      toast("Running Gaia DR3 + catalog vetting…");
+      showWorkbenchLoading(`Running ExoFOP/NASA catalog + Gaia DR3 vetting for TIC ${d.tic}…`);
       try {
         const fresh = await api(`/api/candidates/${d.id}/vet`, { method: "POST" });
         state.detail = fresh;
         renderWorkbench(fresh);
         loadCandidates();
         toast("Vetting updated");
-      } catch (e) { toast(e.message); }
+      } catch (e) { hideWorkbenchLoading(); toast(e.message); }
     });
     detailEl.querySelector("#btnExport").addEventListener("click", async () => {
-      toast("Rendering diagnostic PNG & discovery packet…");
+      showWorkbenchLoading(`Rendering diagnostic PNG & exporting discovery packet for TIC ${d.tic}…`);
       try {
         const res = await api(`/api/candidates/${d.id}/export`, { method: "POST" });
+        hideWorkbenchLoading();
         toast(`Exported to ${res.export_dir}`);
-      } catch (e) { toast(e.message); }
+      } catch (e) { hideWorkbenchLoading(); toast(e.message); }
     });
     detailEl.querySelector("#btnRunTpf").addEventListener("click", async () => {
-      toast("Downloading SPOC TPF from AWS S3 & computing pixel difference image…");
+      showWorkbenchLoading(`Downloading SPOC Target Pixel File from AWS S3 & computing pixel diff for TIC ${d.tic}…`);
       try {
         const fresh = await api(`/api/candidates/${d.id}/tpf`, { method: "POST" });
         state.detail = fresh;
         renderWorkbench(fresh);
         loadCandidates();
         toast(`TPF pixel diff: ${fresh.tpf?.verdict} (${fresh.tpf?.offset_px} px)`);
-      } catch (e) { toast(e.message); }
+      } catch (e) { hideWorkbenchLoading(); toast(e.message); }
     });
     detailEl.querySelector("#btnRunFpp").addEventListener("click", async () => {
+      showWorkbenchLoading(`Computing Bayesian FPP / NFPP probabilities for TIC ${d.tic}…`);
       try {
         const fresh = await api(`/api/candidates/${d.id}/fpp`, { method: "POST" });
         state.detail = fresh;
         renderWorkbench(fresh);
         toast(`FPP: ${(fresh.fpp.fpp * 100).toFixed(2)}% (${fresh.fpp.disposition})`);
-      } catch (e) { toast(e.message); }
+      } catch (e) { hideWorkbenchLoading(); toast(e.message); }
     });
 
     // Draw all diagnostic canvases

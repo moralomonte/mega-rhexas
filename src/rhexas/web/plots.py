@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,10 @@ from ..config import Config
 from ..db import Database, utcnow_iso
 from ..search import _phase_distance, detrend_sector
 
+# Small in-memory LRU cache so toggling 0.5x/1x/2xP or stepping J/K back is instant
+_DETRENDED_CACHE: OrderedDict[tuple[str, int, str, float], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[LightCurveRecord]]] = OrderedDict()
+_DETRENDED_CACHE_MAX = 16
+
 
 def _load_detrended_for_tic(
     cfg: Config,
@@ -22,6 +27,13 @@ def _load_detrended_for_tic(
     prefer_product: str = "spoc",
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[LightCurveRecord]]:
     rows = db.list_lightcurves_for_tic(tic)
+    sig = "|".join(f"{r['sector']}:{r['product']}:{r.get('sha256') or ''}" for r in rows)
+    cache_key = (str(cfg.lightcurves_dir), int(tic), f"{prefer_product}:{sig}", cfg.search.detrend_window_days)
+    cached = _DETRENDED_CACHE.get(cache_key)
+    if cached is not None:
+        _DETRENDED_CACHE.move_to_end(cache_key)
+        return cached
+
     records: list[LightCurveRecord] = []
     for r in rows:
         rel = r.get("rel_path")
@@ -61,14 +73,19 @@ def _load_detrended_for_tic(
 
     if not t_parts:
         empty = np.array([], dtype=np.float64)
-        return empty, empty, empty, np.array([], dtype=np.int32), chosen
+        res = (empty, empty, empty, np.array([], dtype=np.int32), chosen)
+    else:
+        t_all = np.concatenate(t_parts)
+        f_all = np.concatenate(f_parts)
+        e_all = np.concatenate(e_parts)
+        s_all = np.concatenate(s_parts)
+        order = np.argsort(t_all, kind="mergesort")
+        res = (t_all[order], f_all[order], e_all[order], s_all[order], chosen)
 
-    t_all = np.concatenate(t_parts)
-    f_all = np.concatenate(f_parts)
-    e_all = np.concatenate(e_parts)
-    s_all = np.concatenate(s_parts)
-    order = np.argsort(t_all, kind="mergesort")
-    return t_all[order], f_all[order], e_all[order], s_all[order], chosen
+    _DETRENDED_CACHE[cache_key] = res
+    while len(_DETRENDED_CACHE) > _DETRENDED_CACHE_MAX:
+        _DETRENDED_CACHE.popitem(last=False)
+    return res
 
 
 def _compute_binned_fold(
