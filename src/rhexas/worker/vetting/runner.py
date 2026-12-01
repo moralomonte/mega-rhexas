@@ -14,6 +14,13 @@ from .catalogs import catalog_cache_bytes
 from .checks import DISCLAIMER
 from .evaluate import evaluate as default_evaluate
 from .report import write_reports
+from .person_reviews import (
+    clear_review,
+    get as person_get,
+    merge_person,
+    map_for_vetting,
+    set_review,
+)
 from .store import (
     claim_next,
     detail_public,
@@ -217,6 +224,13 @@ def status_payload(cache, enabled: bool) -> dict:
     conn = _connect(cache)
     try:
         rows = list_rows(conn)
+        people = map_for_vetting(conn)
+        rows = [merge_person(row, people.get((row["tic"], row["sector"]))) for row in rows]
+        need_review = sum(1 for row in rows if row.get("verdict") == "Needs review")
+        unreviewed = sum(
+            1 for row in rows
+            if row.get("verdict") == "Needs review" and not row.get("person_verdict")
+        )
     finally:
         conn.close()
     return _versioned({
@@ -225,6 +239,8 @@ def status_payload(cache, enabled: bool) -> dict:
         "disclaimer": DISCLAIMER,
         "candidates": rows,
         "cache_bytes": catalog_cache_bytes(cache),
+        "need_review_count": need_review,
+        "unreviewed_count": unreviewed,
     })
 
 
@@ -234,12 +250,16 @@ def detail_payload(cache, tic: int, sector: int, enabled: bool) -> dict:
     conn = _connect(cache)
     try:
         row = get_row(conn, tic, sector)
+        if row is not None:
+            detail = detail_public(row)
+            detail.update(person_get(conn, tic, sector))
+        else:
+            detail = None
     finally:
         conn.close()
     if row is None:
         return _versioned({"enabled": True, "available": False, "tic": int(tic), "sector": int(sector),
                 "disclaimer": DISCLAIMER, "note": "This candidate is not in the vetting table yet."})
-    detail = detail_public(row)
     detail["enabled"] = True
     detail["available"] = True
     detail["disclaimer"] = detail.get("disclaimer") or DISCLAIMER
@@ -271,10 +291,44 @@ def export_report(cache, tic: int, sector: int, enabled: bool) -> dict:
     conn = _connect(cache)
     try:
         row = get_row(conn, tic, sector)
+        if row is not None and row["result_json"]:
+            detail = detail_public(row)
+            detail.update(person_get(conn, tic, sector))
+        else:
+            detail = None
     finally:
         conn.close()
     if row is None or not row["result_json"]:
         return _versioned({"ok": False, "enabled": True, "note": "Nothing to export until vetting has finished for this candidate."})
-    detail = detail_public(row)
     written = write_reports(cache, detail)
     return _versioned({"ok": True, "enabled": True, **written})
+
+
+def save_person_review(cache, tic: int, sector: int, verdict, note: str = "", reviewer: str = "") -> dict:
+    from .person_reviews import normalize_verdict
+
+    try:
+        normalized = normalize_verdict(verdict)
+    except ValueError as exc:
+        return _versioned({"ok": False, "error": str(exc)})
+
+    conn = _connect(cache)
+    try:
+        if normalized is None:
+            clear_review(conn, tic, sector)
+            conn.commit()
+            fields = person_get(conn, tic, sector)
+            return _versioned({
+                "ok": True,
+                "cleared": True,
+                "tic": int(tic),
+                "sector": int(sector),
+                **fields,
+            })
+        fields = set_review(conn, tic, sector, normalized, note=note, reviewer=reviewer)
+        conn.commit()
+    except LookupError as exc:
+        return _versioned({"ok": False, "error": str(exc)})
+    finally:
+        conn.close()
+    return _versioned({"ok": True, "cleared": False, "tic": int(tic), "sector": int(sector), **fields})

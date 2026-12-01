@@ -282,6 +282,9 @@ def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | 
             if path == "/api/vetting/rerun":
                 self._post_vetting_rerun()
                 return
+            if path == "/api/vetting/person-review":
+                self._post_vetting_person_review()
+                return
             if path == "/api/review/queue":
                 self._post_review_queue()
                 return
@@ -589,6 +592,25 @@ def make_handler(cache: Path, fallback: dict | None, services: DashboardHooks | 
                 self._json(400, {"ok": False, "error": "tic and sector are required"})
                 return
             self._json(200, request_rerun(cache, tic, sector, vetting_on))
+
+        def _post_vetting_person_review(self) -> None:
+            from .vetting.runner import save_person_review
+
+            data = self._read_json(16_384) or {}
+            tic, sector = self._vetting_ids(data)
+            if tic is None or sector is None:
+                self._json(400, {"ok": False, "error": "tic and sector are required"})
+                return
+            if "verdict" not in data:
+                self._json(400, {"ok": False, "error": "verdict is required (or null to clear)"})
+                return
+            note = data.get("note")
+            if note is not None and not isinstance(note, str):
+                self._json(400, {"ok": False, "error": "note must be a string"})
+                return
+            payload = save_person_review(cache, tic, sector, data.get("verdict"), note=note or "")
+            code = 400 if not payload.get("ok") else 200
+            self._json(code, payload)
 
         def _review_hooks(self):
             from rhexas.config import ReviewConfig, VettingConfig

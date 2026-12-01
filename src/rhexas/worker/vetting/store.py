@@ -39,6 +39,8 @@ def migrate(conn) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS vetting_by_state ON vetting(state, updated_at)")
     conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)")
     conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES ('vetting-v1')")
+    from .person_reviews import migrate as migrate_person_reviews
+    migrate_person_reviews(conn)
 
 
 def _clean(value):
