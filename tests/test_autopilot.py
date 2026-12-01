@@ -17,8 +17,10 @@ def test_sector_progression_spoc_then_qlp(tmp_path: Path) -> None:
     assert pick_next_unscanned_sector(db, start_sector=108, min_sector=106) == (107, "spoc")
     db.record_sector_scan(sector=107, product="spoc", sampled_count=500, targets_saved=80)
     db.record_sector_scan(sector=106, product="spoc", sampled_count=500, targets_saved=70)
-    # Once SPOC range is finished, falls through seamlessly to QLP (capped at 98)
-    assert pick_next_unscanned_sector(db, start_sector=108, min_sector=97) == (98, "qlp")
+    # Once SPOC range (98..97) is finished, falls through seamlessly to QLP (98)
+    db.record_sector_scan(sector=98, product="spoc", sampled_count=500, targets_saved=60)
+    db.record_sector_scan(sector=97, product="spoc", sampled_count=500, targets_saved=50)
+    assert pick_next_unscanned_sector(db, start_sector=98, min_sector=97) == (98, "qlp")
 
 
 def test_autopilot_processes_unsearched_archived_targets_without_rescanning(tmp_path: Path) -> None:
