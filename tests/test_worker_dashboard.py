@@ -456,6 +456,42 @@ def test_download_watcher_reports_file_rate_and_eta(tmp_path):
     assert batch["eta_min"] is not None and batch["eta_min"] >= 0
 
 
+def test_cutout_serves_cached_dss_fixture(tmp_path):
+    import json
+    import threading
+    import urllib.request
+
+    from tests.dashboard_panel_fixture import DASHBOARD_TIC, install_dss_jpeg, seed_full_dashboard_star
+
+    cache = tmp_path / "cache"
+    seed_full_dashboard_star(cache)
+    install_dss_jpeg(cache, DASHBOARD_TIC)
+    httpd, port = bind_server("127.0.0.1", 0, make_handler(cache, {"max_cache_gb": 20}))
+    thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        star = snapshot(cache)["current_star"]
+        url = f"http://127.0.0.1:{port}/api/cutout?tic={DASHBOARD_TIC}&ra={star['ra']}&dec={star['dec']}"
+        with urllib.request.urlopen(url, timeout=10) as response:
+            body = response.read()
+            ctype = response.headers.get("Content-Type", "")
+        assert ctype.startswith("image/jpeg")
+        assert body[:2] == b"\xff\xd8"
+        assert len(body) > 500
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/api/star?tic={DASHBOARD_TIC}", timeout=10,
+        ) as response:
+            payload = json.loads(response.read())
+        assert payload["centroid"] and len(payload["centroid"]) == 3
+        assert payload["centroid_sigma"] == pytest.approx(0.55)
+        assert payload["centroid_shift_arcsec"] == pytest.approx(0.21)
+    finally:
+        httpd.dashboard_stop.set()
+        httpd.shutdown()
+        thread.join(timeout=3)
+        httpd.server_close()
+
+
 def test_page_is_the_restored_mission_dashboard():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "src" / "rhexas" / "worker" / "static" / "index.html").read_text(encoding="utf-8")
@@ -471,7 +507,10 @@ def test_page_is_the_restored_mission_dashboard():
     assert 'href="/batches?v=__APP_VERSION__"' in text
     assert "does not announce a discovery" in text.lower()
     assert "passes vetting" not in text
-    assert "Not in this build" in text
+    assert "Not in this build" not in text
+    assert 'id="cutc"' in text and 'id="vc_oe"' in text and 'id="vc_sec"' in text and 'id="vc_cen"' in text
+    assert "vetFetch" in text and "/api/star?tic=" in text
+    assert "DSS Consortium" in text or "STScI" in text
     assert "★ NEW" in text
     assert "PAGE_VERSION" in text
     assert 'id="run-switch"' in text
