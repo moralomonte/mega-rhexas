@@ -540,6 +540,117 @@ window.RhexasCharts = (() => {
     drawHeatmap(tpf.snr_image || tpf.diff_image, tpf.aperture_grid, pad * 2 + panelW, 10, panelW, panelH, "Transit Diff SNR (○ Dip Origin)", "diff");
   }
 
+  function drawGuideExamples() {
+    // Deterministic seeded noise so reference plots look realistic and never jitter
+    function mkRng(seed) {
+      let s = seed >>> 0;
+      return () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return (s / 4294967296) - 0.5;
+      };
+    }
+
+    function synthFold(shapeFn, opts = {}) {
+      const rng = mkRng(opts.seed || 42);
+      const winH = opts.winH || 4.0;
+      const odd_h = [], odd_f = [], even_h = [], even_f = [], bin_h = [], bin_f = [], sec_h = [], sec_f = [];
+      for (let i = 0; i < 140; i++) {
+        const h = -winH + (2 * winH * i) / 139;
+        const n1 = (rng() + rng()) * (opts.noise || 0.0007);
+        const n2 = (rng() + rng()) * (opts.noise || 0.0007);
+        const yOdd = shapeFn(h, true) + n1;
+        const yEven = shapeFn(h, false) + n2;
+        odd_h.push(h); odd_f.push(yOdd);
+        even_h.push(h + 0.02); even_f.push(yEven);
+      }
+      for (let i = 0; i < 41; i++) {
+        const h = -winH + (2 * winH * i) / 40;
+        bin_h.push(h);
+        bin_f.push(0.5 * (shapeFn(h, true) + shapeFn(h, false)));
+        if (opts.secFn) {
+          sec_h.push(h);
+          sec_f.push(opts.secFn(h));
+        }
+      }
+      return { odd_h, odd_f, even_h, even_f, bin_h, bin_f, sec_h, sec_f };
+    }
+
+    // 1. U-shaped planet vs V-shaped grazing EB
+    const uShape = (h) => {
+      const a = Math.abs(h);
+      if (a <= 0.75) return 0.9965;
+      if (a <= 1.1) return 1.0 - 0.0035 * Math.cos(((a - 0.75) / 0.35) * (Math.PI / 2));
+      return 1.0;
+    };
+    const vShape = (h) => {
+      const a = Math.abs(h);
+      if (a >= 1.2) return 1.0;
+      return 1.0 - 0.018 * (1.0 - a / 1.2);
+    };
+    const elU = document.getElementById("cvExUShape");
+    if (elU) drawPhaseFold(elU, synthFold(uShape, { seed: 11 }), { winHours: 4.0, durationHours: 2.1 });
+    const elV = document.getElementById("cvExVShape");
+    if (elV) drawPhaseFold(elV, synthFold(vShape, { seed: 22, noise: 0.0014 }), { winHours: 4.0, durationHours: 2.1 });
+
+    // 2. Odd/Even match vs mismatch
+    const elOeGood = document.getElementById("cvExOddEvenGood");
+    if (elOeGood) drawPhaseFold(elOeGood, synthFold(uShape, { seed: 33 }), { winHours: 4.0, durationHours: 2.1 });
+    const oeBad = (h, isOdd) => {
+      const base = 1.0 - uShape(h);
+      return 1.0 - base * (isOdd ? 1.85 : 0.75);
+    };
+    const elOeBad = document.getElementById("cvExOddEvenBad");
+    if (elOeBad) drawPhaseFold(elOeBad, synthFold(oeBad, { seed: 44 }), { winHours: 4.0, durationHours: 2.1 });
+
+    // 3. Secondary eclipse & starspot modulation
+    const secDip = (h) => {
+      const a = Math.abs(h);
+      return a < 1.0 ? 1.0 - 0.0024 * (1.0 - a / 1.0) : 1.0;
+    };
+    const elSec = document.getElementById("cvExSecondary");
+    if (elSec) drawPhaseFold(elSec, synthFold(uShape, { seed: 55, secFn: secDip }), { winHours: 4.0, durationHours: 2.1, showSecondary: true });
+
+    const spotWave = (h) => 1.0 - 0.0042 * Math.cos((h / 4.0) * Math.PI * 0.9);
+    const spotSec = (h) => 1.0 + 0.0042 * Math.cos((h / 4.0) * Math.PI * 0.9);
+    const elSpot = document.getElementById("cvExStarspot");
+    if (elSpot) drawPhaseFold(elSpot, synthFold(spotWave, { seed: 66, noise: 0.0009, secFn: spotSec }), { winHours: 4.0, durationHours: 2.2, showSecondary: true });
+
+    // 4. TPF Pixel Difference Image (On-Target vs Off-Target Blend)
+    function synthTpf(offTarget) {
+      const oob = [], snr = [], ap = [];
+      const dr = offTarget ? 2.2 : 5.1;
+      const dc = offTarget ? 8.1 : 5.2;
+      for (let r = 0; r < 11; r++) {
+        const ro = [], rs = [], ra = [];
+        for (let c = 0; c < 11; c++) {
+          const star = 1000 * Math.exp(-0.5 * ((r - 5) ** 2 + (c - 5) ** 2) / 1.25);
+          const bg = 280 * Math.exp(-0.5 * ((r - 2) ** 2 + (c - 8) ** 2) / 1.25);
+          ro.push(star + bg);
+          rs.push(14 * Math.exp(-0.5 * ((r - dr) ** 2 + (c - dc) ** 2) / 1.1));
+          ra.push(r >= 4 && r <= 6 && c >= 4 && c <= 6 ? 3 : 1);
+        }
+        oob.push(ro); snr.push(rs); ap.push(ra);
+      }
+      return {
+        oob_image: oob, diff_image: snr, snr_image: snr, aperture_grid: ap,
+        target_row: 5.0, target_col: 5.0, diff_row: dr, diff_col: dc,
+      };
+    }
+    const elTpfG = document.getElementById("cvExTpfGood");
+    if (elTpfG) drawTpfDiff(elTpfG, synthTpf(false));
+    const elTpfB = document.getElementById("cvExTpfBad");
+    if (elTpfB) drawTpfDiff(elTpfB, synthTpf(true));
+
+    // 5. Gaia DR3 42" Neighbor Radar (Clean vs Blend Risk)
+    const elGaiaG = document.getElementById("cvExGaiaGood");
+    if (elGaiaG) drawGaiaRadar(elGaiaG, []);
+    const elGaiaB = document.getElementById("cvExGaiaBad");
+    if (elGaiaB) drawGaiaRadar(elGaiaB, [
+      { sep_arcsec: 14.2, delta_mag: 1.8 },
+      { sep_arcsec: 29.5, delta_mag: 3.1 },
+    ]);
+  }
+
   return {
     drawLineSeries,
     drawPhaseFold,
@@ -549,5 +660,6 @@ window.RhexasCharts = (() => {
     drawGaiaRadar,
     drawSkyMap,
     drawTpfDiff,
+    drawGuideExamples,
   };
 })();

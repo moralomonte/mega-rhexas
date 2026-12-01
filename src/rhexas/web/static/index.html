@@ -23,6 +23,7 @@
         Candidate Workbench <span id="tabCandCount" class="pill">0</span>
       </button>
       <button class="tab" data-tab="archive">Archive &amp; Targets</button>
+      <button class="tab" data-tab="guide">Field Manual</button>
     </nav>
 
     <div class="top-status">
@@ -301,6 +302,196 @@
             </thead>
             <tbody id="targetsTableBody"></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: FIELD MANUAL / GUIDE ==================== -->
+    <section id="tab-guide" class="tab-panel">
+      <div class="card guide-hero">
+        <div class="card-head" style="margin-bottom:4px;">
+          <div>
+            <div class="card-title" style="font-size:18px;">Exoplanet Hunter's Field Manual</div>
+            <div class="mono-sm muted">Step-by-step reference for running Mega Rhexas v2, vetting real planets vs. false positives, and submitting a Community TOI (CTOI)</div>
+          </div>
+          <div class="ctrl-inline">
+            <button id="btnOpenExamplePlanet" class="btn btn-emerald">Inspect Real Planet (TOI-270 c) →</button>
+            <a class="btn btn-ghost" href="https://exofop.ipac.caltech.edu/tess/" target="_blank" rel="noopener">ExoFOP-TESS ↗</a>
+            <a class="btn btn-ghost" href="https://www.zooniverse.org/projects/nora-dot-eisner/planet-hunters-tess/talk" target="_blank" rel="noopener">Planet Hunters Talk ↗</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5-Step Workflow -->
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px;">Your 5-Step Discovery Workflow</div>
+        <div class="guide-steps">
+          <div class="guide-step">
+            <div class="gs-num">1</div>
+            <div class="gs-title">Run Autopilot</div>
+            <p>On the <b>Mission Console</b>, pick <b>M-Dwarfs</b> (batch <code>20</code>, <b>Single/Duo</b> + <b>Auto-TPF</b> checked) and click <b>Start Autopilot</b>. It automatically sweeps TESS sectors on AWS S3, archives compact <code>.npz</code> files locally, searches, vets, scores FPP, and runs TPF pixel checks on clean NEW hits.</p>
+          </div>
+          <div class="guide-step">
+            <div class="gs-num">2</div>
+            <div class="gs-title">Filter the Queue</div>
+            <p>Open <b>Candidate Workbench</b> and filter Auto Verdicts to <b>Clean Candidates</b> (then <b>Ambiguous</b>) and My Labels to <b>Unreviewed</b>. Press <kbd>J</kbd>/<kbd>K</kbd> to fly through signals quickly.</p>
+          </div>
+          <div class="guide-step">
+            <div class="gs-num">3</div>
+            <div class="gs-title">60-Second Eyeball Check</div>
+            <p>Confirm a symmetric <b>U-shaped</b> dip, matching <b>Odd (cyan)</b> &amp; <b>Even (amber)</b> depths, press <kbd>F</kbd> to test <b>2×P / 0.5×P</b>, click <b>Phase 0.5</b> to rule out secondary eclipses/starspots, and verify repeating dips in the <b>Individual Transit Stack</b>.</p>
+          </div>
+          <div class="guide-step">
+            <div class="gs-num">4</div>
+            <div class="gs-title">Spatial &amp; FPP Verification</div>
+            <p>Run <b>TPF Pixel Diff</b> (rose <code>○</code> dip origin should land on green <code>+</code> target star → <b>ON TARGET</b>), verify a clean <b>Gaia DR3 42″ Radar</b> (<code>RUWE &lt; 1.4</code>), and check <b>Compute FPP</b> (<code>P(Planet) &gt; 90%</code>, <code>FPP &lt; 10%</code>).</p>
+          </div>
+          <div class="guide-step">
+            <div class="gs-num">5</div>
+            <div class="gs-title">ExoFOP Check &amp; Submit</div>
+            <p>Click <b>ExoFOP ↗</b> to confirm no one just uploaded a TOI/CTOI and check SIMBAD/VSX for known EBs. Label <b>2 · Candidate</b>, click <b>Export Packet</b>, get feedback on <b>Planet Hunters Talk</b>, and upload your <b>CTOI</b> to ExoFOP-TESS!</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Visual Examples Gallery -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Visual Reference Gallery — Real Exoplanet vs. Common False Positives</div>
+            <div class="mono-xs muted">Rendered in the exact same style as your Candidate Workbench plots so you know immediately what to look for</div>
+          </div>
+        </div>
+
+        <div class="example-grid">
+          <!-- Example 1: U-shape vs V-shape -->
+          <div class="example-pair">
+            <div class="ex-title">1. Transit Shape: Flat-Bottomed Planet vs. Grazing Eclipsing Binary</div>
+            <div class="ex-cols">
+              <div class="ex-box good">
+                <div class="ex-head"><span class="badge candidate">✓ REAL PLANET</span> <span class="mono-xs muted">U-shaped · V-ratio ≈ 1.05</span></div>
+                <canvas id="cvExUShape" height="165"></canvas>
+                <div class="ex-note">Crisp ingress/egress with a flat bottom; small planet fully crosses the stellar disk. Odd (cyan) and even (amber) transits overlap cleanly.</div>
+              </div>
+              <div class="ex-box bad">
+                <div class="ex-head"><span class="badge likely_fp">✕ FALSE POSITIVE</span> <span class="mono-xs muted">V-shaped · V-ratio &gt; 1.40</span></div>
+                <canvas id="cvExVShape" height="165"></canvas>
+                <div class="ex-note">Sharp pointed V-shape with no flat bottom — classic signature of a grazing eclipsing binary star (often also very deep, &gt; 3% or Rp &gt; 2.2 R_J).</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Example 2: Odd/Even & 2xP -->
+          <div class="example-pair">
+            <div class="ex-title">2. Odd vs. Even Depths (Press <kbd>F</kbd> to Test 2×P)</div>
+            <div class="ex-cols">
+              <div class="ex-box good">
+                <div class="ex-head"><span class="badge candidate">✓ REAL PLANET</span> <span class="mono-xs muted">Odd/Even &lt; 2σ</span></div>
+                <canvas id="cvExOddEvenGood" height="165"></canvas>
+                <div class="ex-note">Every orbit produces the same depth because the same dark planet transits every time.</div>
+              </div>
+              <div class="ex-box bad">
+                <div class="ex-head"><span class="badge likely_fp">✕ ECLIPSING BINARY</span> <span class="mono-xs muted">Odd/Even &gt; 3σ</span></div>
+                <canvas id="cvExOddEvenBad" height="165"></canvas>
+                <div class="ex-note">Cyan (odd) dips are noticeably deeper than amber (even) dips — this is a primary + secondary eclipse of two stars folded at half the true orbital period!</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Example 3: Secondary Eclipse / Starspots -->
+          <div class="example-pair">
+            <div class="ex-title">3. Phase 0.5 Check: Secondary Eclipses &amp; Rotating Starspots</div>
+            <div class="ex-cols">
+              <div class="ex-box bad">
+                <div class="ex-head"><span class="badge likely_fp">✕ SECONDARY ECLIPSE</span> <span class="mono-xs muted">Secondary &gt; +3σ</span></div>
+                <canvas id="cvExSecondary" height="165"></canvas>
+                <div class="ex-note">Click <b>Phase 0.5</b> in the Workbench: a red dip at phase 0.5 means the companion emits its own light and is being occulted — a binary star, not a cool planet.</div>
+              </div>
+              <div class="ex-box bad">
+                <div class="ex-head"><span class="badge likely_fp">✕ STARSPOT MODULATION</span> <span class="mono-xs muted">Secondary &lt; −3σ</span></div>
+                <canvas id="cvExStarspot" height="165"></canvas>
+                <div class="ex-note">Fast-rotating active M-dwarfs create continuous sine waves: dark trough at phase 0.0 and bright peak at phase 0.5 (negative secondary sigma).</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Example 4: TPF Pixel Difference Image -->
+          <div class="example-pair">
+            <div class="ex-title">4. TPF Pixel Difference Image: On-Target vs. Background Blend</div>
+            <div class="ex-cols">
+              <div class="ex-box good">
+                <div class="ex-head"><span class="badge candidate">✓ ON TARGET</span> <span class="mono-xs muted">Offset 0.21 px (4.4″)</span></div>
+                <canvas id="cvExTpfGood" height="185"></canvas>
+                <div class="ex-note">The rose circle <code>○</code> (where transit light disappeared) sits right on the green crosshair <code>+</code> (target star) — strong spatial confirmation!</div>
+              </div>
+              <div class="ex-box bad">
+                <div class="ex-head"><span class="badge likely_fp">✕ OFF-TARGET BLEND</span> <span class="mono-xs muted">Offset 3.20 px (67″)</span></div>
+                <canvas id="cvExTpfBad" height="185"></canvas>
+                <div class="ex-note">The dip originates on a neighboring pixel away from the green crosshair — a background eclipsing binary leaking light into the TESS aperture.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Example 5: Gaia DR3 Radar -->
+          <div class="example-pair">
+            <div class="ex-title">5. Gaia DR3 42″ Neighbor Radar (TESS Pixel = 21″)</div>
+            <div class="ex-cols">
+              <div class="ex-box good">
+                <div class="ex-head"><span class="badge candidate">✓ ISOLATED STAR</span> <span class="mono-xs muted">RUWE 1.02 · 0 blend risks</span></div>
+                <canvas id="cvExGaiaGood" height="175"></canvas>
+                <div class="ex-note">No bright neighbor stars inside the dashed 21″ TESS pixel ring or 42″ outer halo — minimal blend risk (<code>NFPP ≈ 0%</code>).</div>
+              </div>
+              <div class="ex-box bad">
+                <div class="ex-head"><span class="badge ambiguous">! BLEND RISK</span> <span class="mono-xs muted">Bright neighbor at 14″</span></div>
+                <canvas id="cvExGaiaBad" height="175"></canvas>
+                <div class="ex-note">Red dots mark nearby Gaia stars bright enough to cause the observed dip if they eclipse. Always run <b>TPF Pixel Diff</b> to confirm which star dipped!</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Metric Cheat Sheet + Shortcuts -->
+      <div class="wb-deep-row">
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-title" style="margin-bottom:8px;">Vetting Metric Cheat Sheet</div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Metric</th><th>Planet-Like (Good)</th><th>Warning / False Positive</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Implied Rp</td><td style="color:var(--emerald)">0.8 – 15 R⊕ (best: 1–6 R⊕)</td><td style="color:#fda4af">&gt; 24 R⊕ (&gt; 2.2 R_J) → stellar EB</td></tr>
+                <tr><td>TLS SDE</td><td style="color:var(--emerald)">≥ 9.0 (strong: 15–60+)</td><td style="color:var(--amber)">&lt; 6.0 → weak / non-transit shape</td></tr>
+                <tr><td>Odd / Even σ</td><td style="color:var(--emerald)">&lt; 2.5σ</td><td style="color:#fda4af">&gt; 3.0σ → EB at half period</td></tr>
+                <tr><td>Secondary σ</td><td style="color:var(--emerald)">−2.5σ to +2.5σ</td><td style="color:#fda4af">&gt; +3σ (EB) or &lt; −3σ (starspot)</td></tr>
+                <tr><td>V-Shape Ratio</td><td style="color:var(--emerald)">0.95 – 1.25 (U-shaped)</td><td style="color:var(--amber)">&gt; 1.38 (V-shaped grazing)</td></tr>
+                <tr><td>TPF Offset</td><td style="color:var(--emerald)">≤ 0.75 px (≤ 16″) ON TARGET</td><td style="color:#fda4af">≥ 1.25 px (≥ 26″) OFF-TARGET BLEND</td></tr>
+                <tr><td>Gaia RUWE</td><td style="color:var(--emerald)">~0.9 – 1.3</td><td style="color:var(--amber)">&gt; 1.4 → possible unresolved binary</td></tr>
+                <tr><td>CROWDSAP</td><td style="color:var(--emerald)">≥ 0.85 (isolated)</td><td style="color:var(--amber)">&lt; 0.80 → crowded aperture</td></tr>
+                <tr><td>Bayesian FPP / NFPP</td><td style="color:var(--emerald)">FPP &lt; 10%, NFPP &lt; 5%</td><td style="color:#fda4af">FPP &gt; 50% → likely false positive</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-title" style="margin-bottom:8px;">Keyboard Shortcuts &amp; Submitting a CTOI</div>
+          <div class="flag-list" style="margin-bottom:14px;">
+            <div class="mono-xs"><kbd>J</kbd> / <kbd>K</kbd> — Next / Previous candidate in Workbench queue</div>
+            <div class="mono-xs"><kbd>F</kbd> — Cycle phase-fold period multiplier (<code>1×P → 2×P → 0.5×P</code>)</div>
+            <div class="mono-xs"><kbd>1</kbd> — Label <b>Interesting</b> (needs closer look)</div>
+            <div class="mono-xs"><kbd>2</kbd> — Label <b>Candidate</b> (strong discovery finalist!)</div>
+            <div class="mono-xs"><kbd>3</kbd> — Label <b>False Positive</b> (EB / starspot / blend)</div>
+          </div>
+
+          <div class="card-title" style="margin-bottom:6px;">When You Find a Real Unlisted Candidate</div>
+          <div class="flag-list">
+            <div class="flag-chip clean">1. Click <b>Export Packet</b> — saves <code>summary.md</code>, <code>diagnostic.png</code>, and <code>detection.json</code> in <code>C:\mega-rhexas\data\exports\</code>.</div>
+            <div class="flag-chip soft">2. Double-check <b>ExoFOP ↗</b> (not already a TOI/CTOI; check SIMBAD &amp; VSX links for known EBs). Unpromoted <b>TCEs</b> can still be real discoveries!</div>
+            <div class="flag-chip clean">3. Optional peer check: share <code>diagnostic.png</code> + TIC on <b>Planet Hunters TESS Talk</b> for veteran citizen-scientist eyes.</div>
+            <div class="flag-chip clean">4. Upload as an official <b>Community TOI (CTOI)</b> on <b>ExoFOP-TESS</b> (free NASA account) so TFOPWG telescopes can follow it up!</div>
+          </div>
         </div>
       </div>
     </section>

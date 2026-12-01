@@ -61,6 +61,8 @@
       });
     } else if (name === "archive") {
       loadTargets();
+    } else if (name === "guide") {
+      requestAnimationFrame(() => RhexasCharts.drawGuideExamples());
     }
   }
   $$(".tab").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
@@ -184,6 +186,14 @@
     state.checksCount = 0;
     $("#checksCountBadge").textContent = "0 checks";
     $("#checksFeedBody").innerHTML = `<tr><td colspan="5" class="muted" style="padding:12px;">Cleared — waiting for next check…</td></tr>`;
+  });
+
+  $("#btnOpenExamplePlanet").addEventListener("click", async () => {
+    await loadCandidates();
+    const toi270 = state.candidates.find(c => Number(c.tic) === 259377017) || state.candidates[0];
+    switchTab("workbench");
+    if (toi270) selectCandidate(toi270.id);
+    else toast("No candidates in database yet — run a search first!");
   });
 
   function renderLiveStar(ev) {
@@ -759,6 +769,8 @@
       if (state.lastStarFrame) renderLiveStar(state.lastStarFrame);
     } else if (state.activeTab === "workbench" && state.detail) {
       renderWorkbench(state.detail);
+    } else if (state.activeTab === "guide") {
+      RhexasCharts.drawGuideExamples();
     }
   });
 

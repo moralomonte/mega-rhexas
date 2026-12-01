@@ -450,6 +450,68 @@ kbd {
 .fpp-seg-neb { background: var(--rose); }
 .fpp-legend { display: flex; gap: 10px; flex-wrap: wrap; font-family: var(--mono); font-size: 11px; margin-bottom: 8px; }
 
+/* ---- Field Manual / Guide ---- */
+.guide-hero {
+  background: linear-gradient(120deg, rgba(56, 189, 248, 0.10), rgba(52, 211, 153, 0.08) 55%, var(--panel));
+  border-color: rgba(56, 189, 248, 0.35);
+}
+.guide-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.guide-step {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+.gs-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 7px;
+}
+.gs-title { font-size: 13px; font-weight: 700; color: #f8fafc; margin-bottom: 5px; }
+.guide-step p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.guide-step code, .flag-chip code, .ex-note code {
+  background: #080e1c;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: #bae6fd;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.example-grid { display: flex; flex-direction: column; gap: 16px; }
+.example-pair {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+.ex-title { font-size: 13.5px; font-weight: 700; color: #f8fafc; margin-bottom: 10px; }
+.ex-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ex-box {
+  background: #080e1c;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+}
+.ex-box.good { border-color: rgba(52, 211, 153, 0.35); }
+.ex-box.bad { border-color: rgba(244, 63, 94, 0.30); }
+.ex-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 6px; flex-wrap: wrap; }
+.ex-note { font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 7px; }
+
 .flag-list { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
 .flag-chip {
   font-family: var(--mono);
@@ -498,7 +560,7 @@ kbd {
 .toast.hidden { display: none; }
 
 @media (max-width: 1100px) {
-  .kpi-row, .controls-grid, .mission-grid, .feed-grid, .stage-stepper, .wb-layout, .wb-header-grid, .wb-plots-row, .wb-diag-row, .wb-deep-row {
+  .kpi-row, .controls-grid, .mission-grid, .feed-grid, .stage-stepper, .wb-layout, .wb-header-grid, .wb-plots-row, .wb-diag-row, .wb-deep-row, .guide-steps, .ex-cols {
     grid-template-columns: 1fr;
   }
   .wb-sidebar { position: static; max-height: none; }
