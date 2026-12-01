@@ -73,6 +73,15 @@
           <div id="jobProgressBar" class="progress-fill" style="width: 0%"></div>
         </div>
 
+        <div id="pipelineStepper" class="stage-stepper">
+          <div class="stage-step pending" data-stage="discover"><span class="st-dot"></span><div><div class="st-name">1. Discover</div><div class="st-detail">Idle</div></div></div>
+          <div class="stage-step pending" data-stage="fetch"><span class="st-dot"></span><div><div class="st-name">2. S3 Archive</div><div class="st-detail">Idle</div></div></div>
+          <div class="stage-step pending" data-stage="bls"><span class="st-dot"></span><div><div class="st-name">3. BLS → TLS</div><div class="st-detail">Idle</div></div></div>
+          <div class="stage-step pending" data-stage="single"><span class="st-dot"></span><div><div class="st-name">4. Single / Duo</div><div class="st-detail">Idle</div></div></div>
+          <div class="stage-step pending" data-stage="vet"><span class="st-dot"></span><div><div class="st-name">5. Vet + Gaia + FPP</div><div class="st-detail">Idle</div></div></div>
+          <div class="stage-step pending" data-stage="tpf"><span class="st-dot"></span><div><div class="st-name">6. TPF Pixel Diff</div><div class="st-detail">Idle</div></div></div>
+        </div>
+
         <div class="autopilot-strip">
           <div class="ap-left">
             <span class="badge candidate">AUTOPILOT</span>
@@ -182,12 +191,40 @@
         </div>
       </div>
 
-      <div class="card log-card">
-        <div class="card-head">
-          <div class="card-title">Observatory Activity Stream</div>
-          <span class="mono-xs muted">Decoupled WebSocket stream (never blocks compute workers)</span>
+      <div class="feed-grid">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Live Checks &amp; Evaluations</div>
+            <div class="ctrl-inline">
+              <span id="checksCountBadge" class="mono-xs muted">0 checks</span>
+              <button id="btnClearChecks" class="btn btn-ghost btn-sm">Clear</button>
+            </div>
+          </div>
+          <div class="checks-wrap">
+            <table class="checks-table mono-xs">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Check</th>
+                  <th>Target</th>
+                  <th>Measurements / Details</th>
+                  <th>Outcome</th>
+                </tr>
+              </thead>
+              <tbody id="checksFeedBody">
+                <tr><td colspan="5" class="muted" style="padding:12px;">Start Autopilot, Search, or Fetch above to watch every check stream in real time.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-        <div id="logStream" class="log-stream mono-xs"></div>
+
+        <div class="card log-card">
+          <div class="card-head">
+            <div class="card-title">Observatory Activity Stream</div>
+            <span class="mono-xs muted">Decoupled WebSocket</span>
+          </div>
+          <div id="logStream" class="log-stream mono-xs"></div>
+        </div>
       </div>
     </section>
 

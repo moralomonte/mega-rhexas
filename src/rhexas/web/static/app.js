@@ -12,6 +12,7 @@
     skyHitSpots: [],
     activeScanTic: null,
     lastStarFrame: null,
+    checksCount: 0,
     ws: null,
   };
 
@@ -108,6 +109,10 @@
       $("#tabCandCount").textContent = totalHits;
 
       updateJobUI(s.job);
+      if (s.telemetry?.stages) updateAllStages(s.telemetry.stages);
+      if (s.telemetry?.checks?.length && state.checksCount === 0) {
+        s.telemetry.checks.forEach(appendCheck);
+      }
       if (s.telemetry?.logs?.length && !$("#logStream").children.length) {
         s.telemetry.logs.forEach(appendLog);
       }
@@ -130,6 +135,56 @@
     while (box.children.length > 100) box.removeChild(box.firstChild);
     box.scrollTop = box.scrollHeight;
   }
+
+  function updateStage(stage, stState, detail) {
+    const el = document.querySelector(`.stage-step[data-stage="${stage}"]`);
+    if (!el) return;
+    el.className = `stage-step ${stState || "pending"}`;
+    const d = el.querySelector(".st-detail");
+    if (d) d.textContent = detail || (stState === "pending" ? "Waiting" : stState);
+  }
+
+  function updateAllStages(stages) {
+    for (const [k, info] of Object.entries(stages || {})) {
+      updateStage(k, info.state, info.detail);
+    }
+  }
+
+  function appendCheck(ev) {
+    const tbody = $("#checksFeedBody");
+    if (!tbody) return;
+    if (state.checksCount === 0) tbody.innerHTML = "";
+    state.checksCount += 1;
+    $("#checksCountBadge").textContent = `${state.checksCount} check${state.checksCount === 1 ? "" : "s"}`;
+
+    const tr = document.createElement("tr");
+    const outcome = String(ev.outcome || "done");
+    const isHit = ["hit", "candidate", "on_target"].includes(outcome);
+    tr.className = `${isHit ? "row-hit" : ""} ${ev.det_id ? "clickable" : ""}`;
+    const timeStr = (ev.ts || "").slice(11, 19);
+    tr.innerHTML = `
+      <td class="muted">${timeStr}</td>
+      <td><span class="chk-tag">${ev.kind || "CHECK"}</span></td>
+      <td style="color:#f8fafc;font-weight:600;">${ev.target || ""}</td>
+      <td class="muted">${ev.detail || ""}</td>
+      <td><span class="out-pill ${outcome}">${outcome.replace(/_/g, " ")}</span></td>
+    `;
+    if (ev.det_id) {
+      tr.title = "Click to inspect in Candidate Workbench";
+      tr.addEventListener("click", () => {
+        switchTab("workbench");
+        selectCandidate(ev.det_id);
+      });
+    }
+    tbody.insertBefore(tr, tbody.firstChild);
+    while (tbody.children.length > 80) tbody.removeChild(tbody.lastChild);
+  }
+
+  $("#btnClearChecks").addEventListener("click", () => {
+    state.checksCount = 0;
+    $("#checksCountBadge").textContent = "0 checks";
+    $("#checksFeedBody").innerHTML = `<tr><td colspan="5" class="muted" style="padding:12px;">Cleared — waiting for next check…</td></tr>`;
+  });
 
   function renderLiveStar(ev) {
     if (state.pauseVisuals) return;
@@ -672,6 +727,8 @@
       const msg = JSON.parse(ev.data);
       if (msg.type === "hello") {
         updateJobUI(msg.job);
+        if (msg.stages) updateAllStages(msg.stages);
+        if (msg.checks?.length && state.checksCount === 0) msg.checks.forEach(appendCheck);
         if (msg.latest_star) {
           state.lastStarFrame = msg.latest_star;
           renderLiveStar(msg.latest_star);
@@ -683,6 +740,10 @@
           loadSky();
           loadCandidates();
         }
+      } else if (msg.type === "stage") {
+        updateStage(msg.stage, msg.state, msg.detail);
+      } else if (msg.type === "check") {
+        appendCheck(msg);
       } else if (msg.type === "log") {
         appendLog(msg);
       } else if (msg.type === "star_scanned") {

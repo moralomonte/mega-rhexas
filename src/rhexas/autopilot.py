@@ -80,6 +80,8 @@ def run_autopilot(
     on_status: Callable[[str, int, int, int], None] | None = None,
     on_log: Callable[[str, str], None] | None = None,
     on_star: Callable[[DetectionCandidate, int, int], None] | None = None,
+    on_stage: Callable[[str, str, str], None] | None = None,
+    on_check: Callable[[dict[str, Any]], None] | None = None,
 ) -> AutopilotSummary:
     """Run the self-feeding discover -> fetch -> search -> vet -> FPP -> TPF loop."""
     t0 = time.perf_counter()
@@ -103,6 +105,14 @@ def run_autopilot(
         if on_status is not None:
             on_status(msg, done, total, summary.hits_total)
 
+    def _stage(stage: str, state: str, detail: str = "") -> None:
+        if on_stage is not None:
+            on_stage(stage, state, detail)
+
+    def _check(kind: str, target: str, detail: str, outcome: str, *, det_id: int | None = None) -> None:
+        if on_check is not None:
+            on_check({"kind": kind, "target": target, "detail": detail, "outcome": outcome, "det_id": det_id})
+
     while not _stopped():
         if max_cycles is not None and summary.cycles_completed >= max_cycles:
             summary.stopped_reason = "max_cycles"
@@ -110,11 +120,16 @@ def run_autopilot(
 
         cycle_num = summary.cycles_completed + 1
         _log(f"Autopilot cycle #{cycle_num} starting (cohort={eff_cohort or 'all'}, batch={eff_batch})")
+        for st_name in ("discover", "fetch", "bls", "single", "vet", "tpf"):
+            _stage(st_name, "pending", f"Cycle #{cycle_num}")
 
         # 1. Check if we already have unsearched archived stars before downloading more
         pending_bls = db.list_unsearched_archived_tics(cohort=eff_cohort, mode="bls", limit=eff_batch)
 
-        if not pending_bls:
+        if pending_bls:
+            _stage("discover", "done", "Catalog ready")
+            _stage("fetch", "done", f"{len(pending_bls)} archived ready")
+        else:
             # 2. Ensure we have unfetched targets in the catalog; discover from next unscanned S3 sector if needed
             unfetched = db.list_unfetched_targets(cohort=eff_cohort, limit=eff_batch)
             discover_attempts = 0
@@ -128,6 +143,7 @@ def run_autopilot(
                     break
                 sec, prod = nxt
                 discover_attempts += 1
+                _stage("discover", "active", f"Sector {sec} ({prod.upper()})")
                 _status(f"Cycle #{cycle_num}: discovering M/K-dwarfs in Sector {sec} ({prod.upper()})...", 0, 1)
                 _log(f"Discovering targets in Sector {sec} ({prod.upper()}, limit={ap.discover_scan_limit})...")
                 res_disc = discover_mk_dwarfs_in_sector(
@@ -145,11 +161,19 @@ def run_autopilot(
                 )
                 summary.sectors_discovered += 1
                 summary.targets_discovered += res_disc["saved"]
+                _check(
+                    "DISCOVER",
+                    f"Sector {sec} ({prod.upper()})",
+                    f"Sampled {res_disc['sector_sampled']} TICs -> {res_disc['mdwarf']} M-dwarfs, {res_disc['kdwarf']} K-dwarfs",
+                    "done",
+                )
                 _log(
                     f"Sector {sec} ({prod.upper()}): saved {res_disc['saved']} targets "
                     f"({res_disc['mdwarf']} M-dwarfs, {res_disc['kdwarf']} K-dwarfs)"
                 )
                 unfetched = db.list_unfetched_targets(cohort=eff_cohort, limit=eff_batch)
+
+            _stage("discover", "done", f"{len(unfetched)} queued")
 
             if _stopped():
                 summary.stopped_reason = "stopped"
@@ -161,6 +185,7 @@ def run_autopilot(
                 break
 
             # 3. Fetch all SPOC + QLP sectors for this batch from AWS S3
+            _stage("fetch", "active", f"Resolving {len(unfetched)} stars")
             _status(f"Cycle #{cycle_num}: resolving S3 sectors for {len(unfetched)} targets...", 0, len(unfetched))
             items = discover_observations_for_tics(unfetched, products=cfg.fetch.products)
             db.mark_fetch_attempted(unfetched)
@@ -172,6 +197,7 @@ def run_autopilot(
                     if _stopped():
                         fetcher._stop_event.set()
                     done = fs.downloaded + fs.skipped_cached + fs.missing + fs.errors
+                    _stage("fetch", "active", f"{done}/{fs.requested} files")
                     _status(
                         f"Cycle #{cycle_num}: S3 archiving {done}/{fs.requested} ({fs.downloaded} new)",
                         done,
@@ -180,6 +206,13 @@ def run_autopilot(
 
                 fsum = fetcher.fetch_items(items, on_progress=_on_fetch)
                 summary.files_archived += fsum.downloaded
+                _stage("fetch", "done", f"+{fsum.downloaded} files ({fsum.elapsed_s:.1f}s)")
+                _check(
+                    "S3 FETCH",
+                    f"{len(unfetched)} targets",
+                    f"{fsum.downloaded} new, {fsum.skipped_cached} cached, {fsum.missing} missing ({fsum.elapsed_s:.1f}s)",
+                    "done",
+                )
                 _log(
                     f"Cycle #{cycle_num} S3 fetch: {fsum.downloaded} new, {fsum.skipped_cached} cached, "
                     f"{fsum.missing} missing in {fsum.elapsed_s:.1f}s"
@@ -188,6 +221,8 @@ def run_autopilot(
                     summary.stopped_reason = "disk_limit"
                     _log("Autopilot paused: local disk space or archive cap reached.", level="warn")
                     break
+            else:
+                _stage("fetch", "done", "0 new files")
 
             pending_bls = db.list_unsearched_archived_tics(cohort=eff_cohort, mode="bls", limit=eff_batch)
 
@@ -199,18 +234,34 @@ def run_autopilot(
         if pending_bls:
             from dataclasses import replace
 
+            _stage("bls", "active", f"0/{len(pending_bls)} stars")
             run_cfg = replace(cfg, search=replace(cfg.search, enable_tls=enable_tls))
             scanned_pairs: list[tuple[int, int]] = []
 
             def _on_bls(cand: DetectionCandidate, done: int, total: int) -> None:
                 scanned_pairs.append((cand.tic, max(1, len(cand.sectors))))
+                _stage("bls", "active", f"{done}/{total} · TIC {cand.tic}")
+                tls_str = f" · TLS {cand.tls_sde:.1f}" if cand.tls_sde is not None else ""
                 if cand.passed:
                     summary.hits_total += 1
+                    _check(
+                        "BLS→TLS",
+                        f"TIC {cand.tic}",
+                        f"{len(cand.sectors)} sec · P={cand.period:.4f}d · {cand.depth*1e6:.0f}ppm · SNR {cand.snr:.1f} · SDE {cand.sde:.1f}{tls_str}",
+                        "hit",
+                    )
                     _log(
                         f"BLS HIT: TIC {cand.tic} P={cand.period:.4f}d depth={cand.depth*1e6:.0f}ppm "
                         f"SNR={cand.snr:.1f} SDE={cand.sde:.1f}"
                         + (f" TLS={cand.tls_sde:.1f}" if cand.tls_sde is not None else ""),
                         level="hit",
+                    )
+                else:
+                    _check(
+                        "BLS→TLS",
+                        f"TIC {cand.tic}",
+                        f"{len(cand.sectors)} sec ({cand.baseline_days:.0f}d) · max SNR {cand.snr:.1f} · SDE {cand.sde:.1f}",
+                        "quiet",
                     )
                 _status(f"Cycle #{cycle_num}: BLS→TLS searching TIC {cand.tic} ({done}/{total})", done, total)
                 if on_star is not None:
@@ -227,10 +278,13 @@ def run_autopilot(
             )
             db.mark_targets_searched(scanned_pairs, mode="bls")
             summary.stars_searched_bls += s_bls.targets_searched
+            _stage("bls", "done", f"{s_bls.targets_searched} stars · {s_bls.candidates_found} hit(s)")
             _log(
                 f"Cycle #{cycle_num} BLS→TLS: searched {s_bls.targets_searched} stars in "
                 f"{s_bls.elapsed_s:.1f}s ({s_bls.candidates_found} hit(s))"
             )
+        else:
+            _stage("bls", "done", "0 pending")
 
         if _stopped():
             summary.stopped_reason = "stopped"
@@ -240,17 +294,32 @@ def run_autopilot(
         if eff_single:
             pending_st = db.list_unsearched_archived_tics(cohort=eff_cohort, mode="single", limit=eff_batch)
             if pending_st:
+                _stage("single", "active", f"0/{len(pending_st)} stars")
                 st_pairs: list[tuple[int, int]] = []
 
                 def _on_st(res: SingleTransitResult, done: int, total: int) -> None:
                     st_pairs.append((res.tic, max(1, len(res.sectors))))
+                    _stage("single", "active", f"{done}/{total} · TIC {res.tic}")
                     if res.passed and res.dips:
                         summary.hits_total += 1
                         d0 = res.dips[0]
+                        _check(
+                            "SINGLE/DUO",
+                            f"TIC {res.tic}",
+                            f"{res.kind} S{d0.sector} · dur {d0.duration*24:.1f}h · {d0.depth*1e6:.0f}ppm · SNR {d0.snr:.1f}",
+                            "hit",
+                        )
                         _log(
                             f"{res.kind.upper()} HIT: TIC {res.tic} S{d0.sector} "
                             f"dur={d0.duration*24:.1f}h depth={d0.depth*1e6:.0f}ppm SNR={d0.snr:.1f}",
                             level="hit",
+                        )
+                    else:
+                        _check(
+                            "SINGLE/DUO",
+                            f"TIC {res.tic}",
+                            f"{len(res.sectors)} sec · no isolated long-period dip",
+                            "quiet",
                         )
                     _status(f"Cycle #{cycle_num}: Single/Duo hunt TIC {res.tic} ({done}/{total})", done, total)
 
@@ -263,6 +332,11 @@ def run_autopilot(
                 )
                 db.mark_targets_searched(st_pairs, mode="single")
                 summary.stars_searched_single += s_st.targets_searched
+                _stage("single", "done", f"{s_st.targets_searched} stars · {s_st.single_found + s_st.duo_found} dip(s)")
+            else:
+                _stage("single", "done", "0 pending")
+        else:
+            _stage("single", "skipped", "Disabled")
 
         if _stopped():
             summary.stopped_reason = "stopped"
@@ -271,12 +345,22 @@ def run_autopilot(
         # 6. Auto-Vet + Bayesian FPP + On-Demand TPF Pixel Difference Imaging for clean NEW candidates
         pending_dets = db.list_detections(only_pending=True)
         if pending_dets:
+            _stage("vet", "active", f"{len(pending_dets)} detection(s)")
             _status(f"Cycle #{cycle_num}: vetting {len(pending_dets)} new detection(s)...", 0, len(pending_dets))
             reps = run_vetting(cfg, db, only_pending=True, with_gaia=with_gaia)
+            n_tpf_ran = 0
             for idx_r, rep in enumerate(reps, start=1):
                 if _stopped():
                     break
                 fpp_rep = run_fpp_for_detection(db, rep.detection_id)
+                rp_txt = f"Rp={rep.rp_earth:.2f} R⊕ · " if rep.rp_earth is not None else ""
+                _check(
+                    "VET+FPP",
+                    f"TIC {rep.tic}",
+                    f"{rp_txt}P(Planet)={fpp_rep.p_tp*100:.1f}% · FPP={fpp_rep.fpp*100:.2f}% · {rep.catalog_status}",
+                    rep.verdict,
+                    det_id=rep.detection_id,
+                )
                 if rep.verdict == "candidate":
                     summary.clean_candidates += 1
                     _log(
@@ -286,6 +370,7 @@ def run_autopilot(
                     )
                     if eff_tpf:
                         try:
+                            _stage("tpf", "active", f"TIC {rep.tic}")
                             _status(
                                 f"Cycle #{cycle_num}: TPF pixel diff on NEW candidate TIC {rep.tic}...",
                                 idx_r,
@@ -294,6 +379,14 @@ def run_autopilot(
                             tpf_res = run_tpf_vetting_for_detection(cfg, db, rep.detection_id)
                             fpp_rep = run_fpp_for_detection(db, rep.detection_id)
                             summary.tpf_verified += 1
+                            n_tpf_ran += 1
+                            _check(
+                                "TPF DIFF",
+                                f"TIC {rep.tic}",
+                                f"S{tpf_res.sector} · offset {tpf_res.offset_px}px ({tpf_res.offset_arcsec}\") · SNR {tpf_res.peak_snr} · FPP {fpp_rep.fpp*100:.2f}%",
+                                tpf_res.verdict,
+                                det_id=rep.detection_id,
+                            )
                             _log(
                                 f"TPF AUTO-CHECK TIC {rep.tic} S{tpf_res.sector}: {tpf_res.verdict} "
                                 f"(offset={tpf_res.offset_px}px) -> FPP={fpp_rep.fpp*100:.2f}%",
@@ -301,6 +394,11 @@ def run_autopilot(
                             )
                         except Exception as exc:
                             _log(f"TPF skipped for TIC {rep.tic}: {exc}", level="warn")
+            _stage("vet", "done", f"{len(reps)} vetted")
+            _stage("tpf", "done" if n_tpf_ran else "skipped", f"{n_tpf_ran} verified" if n_tpf_ran else "No clean NEW hits")
+        else:
+            _stage("vet", "done", "0 hits to vet")
+            _stage("tpf", "skipped", "No clean NEW hits")
 
         summary.cycles_completed += 1
         if max_cycles is not None and summary.cycles_completed >= max_cycles:

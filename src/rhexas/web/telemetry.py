@@ -51,6 +51,11 @@ class EventHub:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._logs: deque[dict[str, Any]] = deque(maxlen=120)
+        self._checks: deque[dict[str, Any]] = deque(maxlen=80)
+        self._stages: dict[str, dict[str, str]] = {
+            k: {"state": "pending", "detail": ""}
+            for k in ("discover", "fetch", "bls", "single", "vet", "tpf")
+        }
         self._latest_star: dict[str, Any] | None = None
 
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -73,6 +78,15 @@ class EventHub:
         with self._lock:
             if etype == "log":
                 self._logs.append(event)
+            elif etype == "check":
+                self._checks.append(event)
+            elif etype == "stage":
+                sname = str(event.get("stage") or "")
+                if sname in self._stages:
+                    self._stages[sname] = {
+                        "state": str(event.get("state") or "pending"),
+                        "detail": str(event.get("detail") or ""),
+                    }
             elif etype == "star_scanned":
                 self._latest_star = event
             loop = self._loop
@@ -101,10 +115,34 @@ class EventHub:
     def log(self, text: str, *, level: str = "info") -> None:
         self.publish({"type": "log", "level": level, "text": text})
 
+    def set_stage(self, stage: str, state: str, detail: str = "") -> None:
+        self.publish({"type": "stage", "stage": stage, "state": state, "detail": detail})
+
+    def reset_stages(self, active: str | None = None, detail: str = "") -> None:
+        for k in ("discover", "fetch", "bls", "single", "vet", "tpf"):
+            if k == active:
+                self.set_stage(k, "active", detail)
+            else:
+                self.set_stage(k, "pending", "")
+
+    def check(self, kind: str, target: str, detail: str, outcome: str, *, det_id: int | None = None) -> None:
+        self.publish(
+            {
+                "type": "check",
+                "kind": kind,
+                "target": target,
+                "detail": detail,
+                "outcome": outcome,
+                "det_id": det_id,
+            }
+        )
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
                 "logs": list(self._logs)[-50:],
+                "checks": list(self._checks)[-50:],
+                "stages": {k: dict(v) for k, v in self._stages.items()},
                 "latest_star": self._latest_star,
             }
 
@@ -185,6 +223,7 @@ class JobManager:
         label = f"Discover M/K-dwarfs (Sector {sector} {product.upper()})"
 
         def _work() -> str:
+            self.hub.reset_stages("discover", f"Sector {sector} ({product.upper()})")
             self._update(total=scan_limit, message=f"Listing Sector {sector} ({product.upper()}) on AWS S3...")
             res = discover_mk_dwarfs_in_sector(
                 self.cfg,
@@ -194,6 +233,13 @@ class JobManager:
                 scan_limit=scan_limit,
             )
             self._update(done=res["sector_sampled"], total=res["sector_sampled"], hits=res["saved"])
+            self.hub.set_stage("discover", "done", f"{res['saved']} saved")
+            self.hub.check(
+                "DISCOVER",
+                f"Sector {sector} ({product.upper()})",
+                f"Sampled {res['sector_sampled']} TICs -> {res['mdwarf']} M-dwarfs, {res['kdwarf']} K-dwarfs",
+                "done",
+            )
             return (
                 f"Sampled {res['sector_sampled']} TICs in S{sector}: "
                 f"saved {res['saved']} ({res['mdwarf']} M-dwarfs, {res['kdwarf']} K-dwarfs)"
@@ -227,8 +273,10 @@ class JobManager:
                 items = discover_observations_for_tics(tics, products=products)
 
             if not items:
+                self.hub.set_stage("fetch", "done", "0 files")
                 return "No matching light curves found."
 
+            self.hub.reset_stages("fetch", f"0/{len(items)} files")
             self._update(total=len(items), done=0, message=f"Fetching {len(items)} files from AWS S3...")
             fetcher = ArchiveFetcher(self.cfg, self.db)
 
@@ -237,6 +285,7 @@ class JobManager:
                     fetcher._stop_event.set()
                 done = s.downloaded + s.skipped_cached + s.missing + s.errors
                 rate = (s.downloaded / s.elapsed_s) if s.elapsed_s > 0 else 0.0
+                self.hub.set_stage("fetch", "active", f"{done}/{s.requested} files")
                 self._update(
                     done=done,
                     total=s.requested,
@@ -247,6 +296,13 @@ class JobManager:
 
             summary = fetcher.fetch_items(items, on_progress=_on_prog)
             ratio = (summary.bytes_raw_fits / summary.bytes_archive) if summary.bytes_archive > 0 else 0.0
+            self.hub.set_stage("fetch", "done", f"+{summary.downloaded} files")
+            self.hub.check(
+                "S3 FETCH",
+                f"{len(items)} light curves",
+                f"{summary.downloaded} new, {summary.skipped_cached} cached, {summary.missing} missing ({ratio:.1f}x compression)",
+                "done",
+            )
             return (
                 f"Downloaded {summary.downloaded}, cached {summary.skipped_cached}, "
                 f"missing {summary.missing} in {summary.elapsed_s:.1f}s ({ratio:.1f}x compression)"
@@ -268,12 +324,14 @@ class JobManager:
         def _work() -> str:
             from dataclasses import replace
 
+            self.hub.reset_stages("bls", "Starting…")
             run_cfg = replace(self.cfg, search=replace(self.cfg.search, enable_tls=enable_tls))
             t0 = time.perf_counter()
             targets_map = self.db.get_targets_map(self.db.list_archived_tics(cohort=cohort, limit=limit))
 
             def _on_res(cand: DetectionCandidate, done: int, total: int) -> None:
                 elapsed = max(time.perf_counter() - t0, 0.01)
+                self.hub.set_stage("bls", "active", f"{done}/{total} · TIC {cand.tic}")
                 self._update(
                     done=done,
                     total=total,
@@ -303,12 +361,26 @@ class JobManager:
                         "total": total,
                     }
                 )
+                tls_str = f" · TLS {cand.tls_sde:.1f}" if cand.tls_sde is not None else ""
                 if cand.passed:
+                    self.hub.check(
+                        "BLS→TLS",
+                        f"TIC {cand.tic}",
+                        f"{len(cand.sectors)} sec · P={cand.period:.4f}d · {cand.depth*1e6:.0f}ppm · SNR {cand.snr:.1f} · SDE {cand.sde:.1f}{tls_str}",
+                        "hit",
+                    )
                     self.hub.log(
                         f"HIT: TIC {cand.tic} P={cand.period:.4f}d depth={cand.depth*1e6:.0f}ppm "
                         f"SNR={cand.snr:.1f} SDE={cand.sde:.1f}"
                         + (f" TLS={cand.tls_sde:.1f}" if cand.tls_sde is not None else ""),
                         level="hit",
+                    )
+                else:
+                    self.hub.check(
+                        "BLS→TLS",
+                        f"TIC {cand.tic}",
+                        f"{len(cand.sectors)} sec ({cand.baseline_days:.0f}d) · max SNR {cand.snr:.1f} · SDE {cand.sde:.1f}",
+                        "quiet",
                     )
 
             summary = run_search(
@@ -320,9 +392,11 @@ class JobManager:
                 stop_check=self._stop_event.is_set,
                 on_result=_on_res,
             )
+            self.hub.set_stage("bls", "done", f"{summary.targets_searched} stars · {summary.candidates_found} hit(s)")
 
             vet_note = ""
             if auto_vet and summary.candidates_found > 0 and not self._stop_event.is_set():
+                self.hub.set_stage("vet", "active", f"{summary.candidates_found} hit(s)")
                 self._update(message=f"Auto-vetting {summary.candidates_found} detection(s)...")
                 reps = run_vetting(
                     self.cfg,
@@ -331,7 +405,16 @@ class JobManager:
                     only_pending=True,
                     with_gaia=with_gaia,
                 )
+                for r in reps:
+                    self.hub.check(
+                        "VET+GAIA",
+                        f"TIC {r.tic}",
+                        f"score={r.score:.1f} · Rp={r.rp_earth} R⊕ · {r.catalog_status}",
+                        r.verdict,
+                        det_id=r.detection_id,
+                    )
                 n_clean = sum(1 for r in reps if r.verdict == "candidate")
+                self.hub.set_stage("vet", "done", f"{len(reps)} vetted ({n_clean} new)")
                 vet_note = f"; vetted {len(reps)} ({n_clean} clean candidate(s))"
 
             return (
@@ -367,10 +450,12 @@ class JobManager:
         label = f"Long-period single/duo-transit hunt ({cohort or 'all archived'})"
 
         def _work() -> str:
+            self.hub.reset_stages("single", "Starting…")
             t0 = time.perf_counter()
 
             def _on_res(res: SingleTransitResult, done: int, total: int) -> None:
                 elapsed = max(time.perf_counter() - t0, 0.01)
+                self.hub.set_stage("single", "active", f"{done}/{total} · TIC {res.tic}")
                 self._update(
                     done=done,
                     total=total,
@@ -380,10 +465,23 @@ class JobManager:
                 )
                 if res.passed and res.dips:
                     d0 = res.dips[0]
+                    self.hub.check(
+                        "SINGLE/DUO",
+                        f"TIC {res.tic}",
+                        f"{res.kind} S{d0.sector} · dur {d0.duration*24:.1f}h · {d0.depth*1e6:.0f}ppm · SNR {d0.snr:.1f}",
+                        "hit",
+                    )
                     self.hub.log(
                         f"{res.kind.upper()}: TIC {res.tic} S{d0.sector} t0={d0.t0:.3f} "
                         f"dur={d0.duration*24:.1f}h depth={d0.depth*1e6:.0f}ppm SNR={d0.snr:.1f}",
                         level="hit",
+                    )
+                else:
+                    self.hub.check(
+                        "SINGLE/DUO",
+                        f"TIC {res.tic}",
+                        f"{len(res.sectors)} sec · no isolated long-period dip",
+                        "quiet",
                     )
 
             summary = run_single_transit_search(
@@ -395,6 +493,7 @@ class JobManager:
                 on_result=_on_res,
             )
             total_hits = summary.single_found + summary.duo_found
+            self.hub.set_stage("single", "done", f"{summary.targets_searched} stars · {total_hits} dip(s)")
             vet_note = ""
             if auto_vet and total_hits > 0 and not self._stop_event.is_set():
                 reps = run_vetting(
@@ -468,6 +567,10 @@ class JobManager:
                 on_status=lambda msg, d, tot, h: self._update(done=d, total=tot, hits=h, message=msg),
                 on_log=lambda msg, lvl: self.hub.log(msg, level=lvl),
                 on_star=_on_star,
+                on_stage=self.hub.set_stage,
+                on_check=lambda row: self.hub.check(
+                    row["kind"], row["target"], row["detail"], row["outcome"], det_id=row.get("det_id")
+                ),
             )
             return (
                 f"Autopilot {summary.stopped_reason}: {summary.cycles_completed} cycle(s), "
