@@ -109,6 +109,24 @@ CREATE INDEX IF NOT EXISTS idx_detections_run_snr
     ON detections (run_id, snr DESC);
 CREATE INDEX IF NOT EXISTS idx_detections_tic
     ON detections (tic);
+
+CREATE TABLE IF NOT EXISTS sector_scans (
+    sector INTEGER NOT NULL,
+    product TEXT NOT NULL,
+    sampled_count INTEGER NOT NULL DEFAULT 0,
+    targets_saved INTEGER NOT NULL DEFAULT 0,
+    scanned_at TEXT NOT NULL,
+    PRIMARY KEY (sector, product)
+);
+
+CREATE TABLE IF NOT EXISTS target_scans (
+    tic INTEGER PRIMARY KEY,
+    bls_sectors_count INTEGER NOT NULL DEFAULT 0,
+    bls_scanned_at TEXT,
+    single_sectors_count INTEGER NOT NULL DEFAULT 0,
+    single_scanned_at TEXT,
+    fetch_attempted_at TEXT
+);
 """
 
 
@@ -632,3 +650,121 @@ class Database:
                 (int(limit),),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    # ---- Autopilot progress tracking ----
+
+    def record_sector_scan(self, *, sector: int, product: str, sampled_count: int, targets_saved: int) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO sector_scans (sector, product, sampled_count, targets_saved, scanned_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(sector, product) DO UPDATE SET
+                    sampled_count = excluded.sampled_count,
+                    targets_saved = excluded.targets_saved,
+                    scanned_at = excluded.scanned_at
+                """,
+                (int(sector), str(product), int(sampled_count), int(targets_saved), utcnow_iso()),
+            )
+
+    def get_scanned_sectors(self, *, product: str = "spoc") -> set[int]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT sector FROM sector_scans WHERE product = ?",
+                (str(product),),
+            ).fetchall()
+        return {int(r["sector"]) for r in rows}
+
+    def mark_fetch_attempted(self, tics: Iterable[int]) -> None:
+        now = utcnow_iso()
+        rows = [(int(t), now) for t in dict.fromkeys(tics)]
+        if not rows:
+            return
+        with self.connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO target_scans (tic, fetch_attempted_at)
+                VALUES (?, ?)
+                ON CONFLICT(tic) DO UPDATE SET fetch_attempted_at = excluded.fetch_attempted_at
+                """,
+                rows,
+            )
+
+    def mark_targets_searched(self, tics_sectors: Iterable[tuple[int, int]], *, mode: str = "bls") -> None:
+        now = utcnow_iso()
+        rows = [(int(t), int(n_sec), now) for t, n_sec in tics_sectors]
+        if not rows:
+            return
+        with self.connect() as conn:
+            if mode == "single":
+                conn.executemany(
+                    """
+                    INSERT INTO target_scans (tic, single_sectors_count, single_scanned_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(tic) DO UPDATE SET
+                        single_sectors_count = excluded.single_sectors_count,
+                        single_scanned_at = excluded.single_scanned_at
+                    """,
+                    rows,
+                )
+            else:
+                conn.executemany(
+                    """
+                    INSERT INTO target_scans (tic, bls_sectors_count, bls_scanned_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(tic) DO UPDATE SET
+                        bls_sectors_count = excluded.bls_sectors_count,
+                        bls_scanned_at = excluded.bls_scanned_at
+                    """,
+                    rows,
+                )
+
+    def list_unfetched_targets(self, *, cohort: str | None = None, limit: int = 20) -> list[int]:
+        """Prioritized targets that have not yet been fetched into the local archive."""
+        sql = """
+            SELECT t.tic
+            FROM targets t
+            LEFT JOIN target_scans ts ON ts.tic = t.tic
+            WHERE ts.fetch_attempted_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM lightcurves l WHERE l.tic = t.tic AND l.status = 'ok'
+              )
+        """
+        params: list[Any] = []
+        if cohort:
+            sql += " AND t.cohort = ?"
+            params.append(cohort)
+        sql += " ORDER BY t.priority DESC, t.tic ASC LIMIT ?"
+        params.append(int(limit))
+        with self.connect() as conn:
+            return [int(r["tic"]) for r in conn.execute(sql, params).fetchall()]
+
+    def list_unsearched_archived_tics(
+        self,
+        *,
+        cohort: str | None = None,
+        mode: str = "bls",
+        limit: int = 50,
+    ) -> list[int]:
+        """Archived targets that haven't been searched yet (or gained new sectors since last scan)."""
+        count_col = "single_sectors_count" if mode == "single" else "bls_sectors_count"
+        sql = f"""
+            SELECT l.tic, COUNT(DISTINCT l.sector) AS cur_sectors
+            FROM lightcurves l
+            LEFT JOIN targets t ON t.tic = l.tic
+            LEFT JOIN target_scans ts ON ts.tic = l.tic
+            WHERE l.status = 'ok'
+        """
+        params: list[Any] = []
+        if cohort:
+            sql += " AND t.cohort = ?"
+            params.append(cohort)
+        sql += f"""
+            GROUP BY l.tic
+            HAVING cur_sectors > COALESCE(MAX(ts.{count_col}), 0)
+            ORDER BY COALESCE(MAX(t.priority), 0.0) DESC, l.tic ASC
+            LIMIT ?
+        """
+        params.append(int(limit))
+        with self.connect() as conn:
+            return [int(r["tic"]) for r in conn.execute(sql, params).fetchall()]

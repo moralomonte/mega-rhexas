@@ -73,6 +73,24 @@
           <div id="jobProgressBar" class="progress-fill" style="width: 0%"></div>
         </div>
 
+        <div class="autopilot-strip">
+          <div class="ap-left">
+            <span class="badge candidate">AUTOPILOT</span>
+            <span class="mono-xs muted">Auto-discover new sectors → S3 archive → BLS+TLS → Single/Duo → Vet + Gaia + FPP → Auto-TPF on clean NEW hits</span>
+          </div>
+          <div class="ctrl-inline">
+            <select id="inpApCohort" title="Target Cohort">
+              <option value="mdwarf">M-Dwarfs</option>
+              <option value="kdwarf">K-Dwarfs</option>
+              <option value="">All M/K-Dwarfs</option>
+            </select>
+            <input id="inpApBatch" type="number" value="20" min="1" max="200" title="Stars per batch" />
+            <label class="chk"><input id="chkApSingle" type="checkbox" checked /> Single/Duo</label>
+            <label class="chk"><input id="chkApTpf" type="checkbox" checked /> Auto-TPF</label>
+            <button id="btnAutopilot" class="btn btn-emerald">Start Autopilot</button>
+          </div>
+        </div>
+
         <div class="controls-grid">
           <div class="ctrl-group">
             <label>1. Discover M/K-Dwarfs</label>

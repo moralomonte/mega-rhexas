@@ -77,4 +77,22 @@ min_symmetry = 0.45
 min_duo_period_days = 10.0
 max_dips_per_star = 3
 
+[autopilot]
+# Default target cohort ("mdwarf", "kdwarf", or "" for all M/K-dwarfs)
+cohort = "mdwarf"
+# Targets to fetch & process per cycle
+batch_size = 20
+# Latest TESS sector to start sweeping backwards from when catalog needs fresh targets
+start_sector = 108
+min_sector = 1
+# Discovery sample size per sector sweep
+discover_scan_limit = 1000
+# Enable long-period single/duo-transit pass alongside BLS -> TLS
+run_single_transit = true
+# Automatically run on-demand TPF pixel difference imaging on clean NEW candidates
+auto_tpf_clean_candidates = true
+# Optional low-priority pause between cycles (seconds)
+pause_between_cycles_s = 2.0
+
+
 

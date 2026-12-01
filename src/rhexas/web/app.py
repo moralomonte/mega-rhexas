@@ -59,6 +59,16 @@ class SingleTransitJobRequest(BaseModel):
     with_gaia: bool = True
 
 
+class AutopilotJobRequest(BaseModel):
+    cohort: str | None = "mdwarf"
+    batch_size: int = Field(default=20, ge=1, le=200)
+    max_cycles: int | None = Field(default=None, ge=1, le=10000)
+    run_single_transit: bool = True
+    auto_tpf: bool = True
+    with_gaia: bool = True
+    enable_tls: bool = True
+
+
 def _serialize_detection_row(row: dict[str, Any], target: dict[str, Any] | None) -> dict[str, Any]:
     extra = json.loads(row["vet_json"]) if row.get("vet_json") else {}
     vet = extra.get("vetting") or {}
@@ -322,6 +332,21 @@ def create_app(cfg: Config | None = None) -> FastAPI:
                 limit=req.limit,
                 auto_vet=req.auto_vet,
                 with_gaia=req.with_gaia,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+
+    @app.post("/api/jobs/autopilot")
+    async def api_job_autopilot(req: AutopilotJobRequest):
+        try:
+            return jobs.start_autopilot(
+                cohort=req.cohort or None,
+                batch_size=req.batch_size,
+                max_cycles=req.max_cycles,
+                run_single_transit=req.run_single_transit,
+                auto_tpf=req.auto_tpf,
+                with_gaia=req.with_gaia,
+                enable_tls=req.enable_tls,
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc))

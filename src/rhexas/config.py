@@ -81,6 +81,18 @@ class SingleTransitConfig:
 
 
 @dataclass(frozen=True)
+class AutopilotConfig:
+    cohort: str = "mdwarf"
+    batch_size: int = 20
+    start_sector: int = 108
+    min_sector: int = 1
+    discover_scan_limit: int = 1000
+    run_single_transit: bool = True
+    auto_tpf_clean_candidates: bool = True
+    pause_between_cycles_s: float = 2.0
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     archive: ArchiveConfig = field(default_factory=ArchiveConfig)
@@ -89,6 +101,7 @@ class Config:
     search: SearchConfig = field(default_factory=SearchConfig)
     vet: VetConfig = field(default_factory=VetConfig)
     single_transit: SingleTransitConfig = field(default_factory=SingleTransitConfig)
+    autopilot: AutopilotConfig = field(default_factory=AutopilotConfig)
 
     @property
     def data_dir(self) -> Path:
@@ -173,6 +186,7 @@ def load_config(config_path: Path | str | None = None) -> Config:
     srch_raw = raw.get("search", {})
     vet_raw = raw.get("vet", {})
     st_raw = raw.get("single_transit", {})
+    ap_raw = raw.get("autopilot", {})
 
     data_dir_str = os.environ.get("RHEXAS_DATA_DIR") or str(arch_raw.get("data_dir", "data"))
     archive = ArchiveConfig(
@@ -248,6 +262,17 @@ def load_config(config_path: Path | str | None = None) -> Config:
         max_dips_per_star=int(st_raw.get("max_dips_per_star", 3)),
     )
 
+    autopilot = AutopilotConfig(
+        cohort=str(ap_raw.get("cohort", "mdwarf")).strip(),
+        batch_size=max(1, int(ap_raw.get("batch_size", 20))),
+        start_sector=int(ap_raw.get("start_sector", 108)),
+        min_sector=int(ap_raw.get("min_sector", 1)),
+        discover_scan_limit=max(50, int(ap_raw.get("discover_scan_limit", 1000))),
+        run_single_transit=bool(ap_raw.get("run_single_transit", True)),
+        auto_tpf_clean_candidates=bool(ap_raw.get("auto_tpf_clean_candidates", True)),
+        pause_between_cycles_s=max(0.0, float(ap_raw.get("pause_between_cycles_s", 2.0))),
+    )
+
     return Config(
         root=root,
         archive=archive,
@@ -256,4 +281,5 @@ def load_config(config_path: Path | str | None = None) -> Config:
         search=search,
         vet=vet,
         single_transit=single_transit,
+        autopilot=autopilot,
     )

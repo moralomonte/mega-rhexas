@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .archive import load_lightcurve, stitch_records
+from .autopilot import run_autopilot
 from .config import Config, load_config
 from .db import Database
 from .fetch import (
@@ -457,6 +458,43 @@ def _cmd_fpp(cfg: Config, db: Database, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_autopilot(cfg: Config, db: Database, args: argparse.Namespace) -> int:
+    import signal
+
+    stop_flag = [False]
+
+    def _on_sigint(_sig, _frame) -> None:
+        if not stop_flag[0]:
+            print("\nCtrl+C received — finishing current step cleanly...", flush=True)
+            stop_flag[0] = True
+
+    prev = signal.signal(signal.SIGINT, _on_sigint)
+    try:
+        summary = run_autopilot(
+            cfg,
+            db,
+            cohort=args.cohort,
+            batch_size=args.batch_size,
+            max_cycles=args.max_cycles,
+            run_single_transit=not args.no_single_transit,
+            auto_tpf=not args.no_tpf,
+            with_gaia=not args.no_gaia,
+            enable_tls=not args.no_tls,
+            stop_check=lambda: stop_flag[0],
+            on_log=lambda msg, lvl: print(f"[{lvl.upper()}] {msg}", flush=True),
+        )
+    finally:
+        signal.signal(signal.SIGINT, prev)
+
+    print(
+        f"Autopilot finished ({summary.stopped_reason}) in {summary.elapsed_s:.1f}s: "
+        f"cycles={summary.cycles_completed}, sectors={summary.sectors_discovered}, "
+        f"archived={summary.files_archived}, searched_bls={summary.stars_searched_bls}, "
+        f"hits={summary.hits_total}, clean_new={summary.clean_candidates}, tpf={summary.tpf_verified}"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rhexas",
@@ -568,6 +606,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_fpp = sub.add_parser("fpp", help="Compute Bayesian False-Positive Probability (FPP/NFPP) for a detection")
     p_fpp.add_argument("detection_id", type=int, help="Detection ID from `rhexas candidates`")
     p_fpp.set_defaults(handler=_cmd_fpp)
+
+    # autopilot
+    p_ap = sub.add_parser(
+        "autopilot",
+        help="Continuous autonomous observatory loop: discover -> S3 fetch -> BLS+TLS -> single/duo -> vet -> FPP -> TPF",
+    )
+    p_ap.add_argument("--cohort", default=None, help="Target cohort (default from rhexas.toml, e.g. mdwarf; '' for all)")
+    p_ap.add_argument("--batch-size", type=int, default=None, help="Targets per cycle (default: 20)")
+    p_ap.add_argument("--max-cycles", type=int, default=None, help="Stop after N cycles (default: run continuously)")
+    p_ap.add_argument("--no-single-transit", action="store_true", help="Skip long-period single/duo-transit pass")
+    p_ap.add_argument("--no-tpf", action="store_true", help="Skip auto-TPF pixel diff on clean NEW candidates")
+    p_ap.add_argument("--no-gaia", action="store_true", help="Skip Gaia DR3 cone lookup during auto-vet")
+    p_ap.add_argument("--no-tls", action="store_true", help="Skip TLS refinement")
+    p_ap.set_defaults(handler=_cmd_autopilot)
 
     return p
 

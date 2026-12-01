@@ -13,6 +13,7 @@ from collections import deque
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from ..autopilot import run_autopilot
 from ..config import Config
 from ..db import Database, utcnow_iso
 from ..fetch import (
@@ -410,3 +411,68 @@ class JobManager:
             )
 
         return self._start_thread("single_transit", label, _work)
+
+    def start_autopilot(
+        self,
+        *,
+        cohort: str | None = None,
+        batch_size: int = 20,
+        max_cycles: int | None = None,
+        run_single_transit: bool = True,
+        auto_tpf: bool = True,
+        with_gaia: bool = True,
+        enable_tls: bool = True,
+    ) -> dict[str, Any]:
+        label = f"Autopilot ({cohort or 'all M/K-dwarfs'}, batch={batch_size})"
+
+        def _work() -> str:
+            t_cache: dict[int, dict[str, Any]] = {}
+
+            def _on_star(cand: DetectionCandidate, done: int, total: int) -> None:
+                if cand.tic not in t_cache:
+                    t_cache.update(self.db.get_targets_map([cand.tic]))
+                tinfo = t_cache.get(cand.tic) or {}
+                self.hub.publish(
+                    {
+                        "type": "star_scanned",
+                        "tic": cand.tic,
+                        "ra": tinfo.get("ra"),
+                        "dec": tinfo.get("dec"),
+                        "tmag": tinfo.get("tmag"),
+                        "teff": tinfo.get("teff"),
+                        "sectors": cand.sectors,
+                        "product": cand.product,
+                        "period": round(cand.period, 5),
+                        "depth_ppm": round(cand.depth * 1e6, 1),
+                        "snr": round(cand.snr, 2),
+                        "sde": round(cand.sde, 2),
+                        "tls_sde": round(cand.tls_sde, 2) if cand.tls_sde is not None else None,
+                        "passed": cand.passed,
+                        "preview": cand.preview,
+                        "done": done,
+                        "total": total,
+                    }
+                )
+
+            summary = run_autopilot(
+                self.cfg,
+                self.db,
+                cohort=cohort,
+                batch_size=batch_size,
+                max_cycles=max_cycles,
+                run_single_transit=run_single_transit,
+                auto_tpf=auto_tpf,
+                with_gaia=with_gaia,
+                enable_tls=enable_tls,
+                stop_check=self._stop_event.is_set,
+                on_status=lambda msg, d, tot, h: self._update(done=d, total=tot, hits=h, message=msg),
+                on_log=lambda msg, lvl: self.hub.log(msg, level=lvl),
+                on_star=_on_star,
+            )
+            return (
+                f"Autopilot {summary.stopped_reason}: {summary.cycles_completed} cycle(s), "
+                f"{summary.files_archived} files archived, {summary.stars_searched_bls} searched, "
+                f"{summary.clean_candidates} clean new candidate(s)"
+            )
+
+        return self._start_thread("autopilot", label, _work)

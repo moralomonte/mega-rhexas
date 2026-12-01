@@ -79,6 +79,7 @@
     $("#btnFetch").disabled = running;
     $("#btnSearch").disabled = running;
     if ($("#btnSingleTransit")) $("#btnSingleTransit").disabled = running;
+    if ($("#btnAutopilot")) $("#btnAutopilot").disabled = running;
     $("#btnStop").disabled = !running;
     $("#logoSpin").classList.toggle("spinning", running);
   }
@@ -254,6 +255,23 @@
         }),
       });
       toast("Started long-period Single/Duo-Transit hunter");
+    } catch (e) { toast(e.message); }
+  });
+
+  $("#btnAutopilot").addEventListener("click", async () => {
+    try {
+      await api("/api/jobs/autopilot", {
+        method: "POST",
+        body: JSON.stringify({
+          cohort: $("#inpApCohort").value || null,
+          batch_size: Number($("#inpApBatch").value) || 20,
+          run_single_transit: $("#chkApSingle").checked,
+          auto_tpf: $("#chkApTpf").checked,
+          with_gaia: true,
+          enable_tls: true,
+        }),
+      });
+      toast("Autopilot engaged — observatory running continuously");
     } catch (e) { toast(e.message); }
   });
 

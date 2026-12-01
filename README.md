@@ -42,6 +42,9 @@ venv\Scripts\rhexas.exe ui
 venv\Scripts\rhexas.exe single-transit --cohort mdwarf --auto-vet
 venv\Scripts\rhexas.exe tpf-vet 3
 venv\Scripts\rhexas.exe fpp 3
+
+# Continuous Autopilot mode (hands-free discover -> S3 archive -> BLS+TLS -> single/duo -> vet -> FPP -> TPF)
+venv\Scripts\rhexas.exe autopilot --cohort mdwarf --batch-size 20
 ```
 
 ## Roadmap

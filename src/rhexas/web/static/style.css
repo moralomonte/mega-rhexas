@@ -152,6 +152,19 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
+.autopilot-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: linear-gradient(90deg, rgba(52, 211, 153, 0.10), rgba(56, 189, 248, 0.08));
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: 9px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+}
+.ap-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ctrl-group {
   background: var(--panel-alt);
   border: 1px solid var(--border);
