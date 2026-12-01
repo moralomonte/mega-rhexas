@@ -1,3 +1,3 @@
-"""Mega Rhexas: TESS SPOC transit search pipeline."""
+"""Mega Rhexas v2 — personal TESS exoplanet discovery system."""
 
-__version__ = "0.9.8"
+__version__ = "2.0.0a1"

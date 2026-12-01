@@ -1,7 +1,0 @@
-# Public coordinator. DNS: A record "api" on megarhexas.com → this host.
-# The apex site is deploy/Caddyfile.site (systemd + Caddy). This Compose file
-# publishes only the API. Override the name with the DOMAIN environment variable.
-{$DOMAIN:api.megarhexas.com} {
-	encode gzip
-	reverse_proxy coord:8787
-}

@@ -1,33 +1,16 @@
-# data, environments, run outputs
+# Local science archive, database, and virtual environments
 data/
-env/
 venv/
-logs/
-results/
-archive/
-dashboard/cache/
-dashboard/screenshots/
-dashboard/sky_cache.json
-dashboard/*.log
-*.pid
-*.fits
-*.png
+.venv/
+
+# Python build / test caches
 __pycache__/
-*.pyc
+*.py[cod]
 .pytest_cache/
 *.egg-info/
 dist/
 build/
-packaging/windows/dist/
-packaging/windows/embed/
-packaging/windows/output/
+
+# Local secrets / overrides
 .env
-*.key
-*.pem
-worker-cache/
-coord.sqlite
-coord.sqlite-*
-*.token
-/coord.toml
-dashboard/cutouts/
-.layout-verify-cache/
+*.local.toml

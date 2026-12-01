@@ -1,0 +1,419 @@
+"""Single SQLite (WAL) database for Mega Rhexas v2.
+
+Stores target catalogs, archived light-curve inventory, search runs,
+and candidate detections/verdicts in one local database.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+SCHEMA_VERSION = 1
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS schema_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS targets (
+    tic INTEGER PRIMARY KEY,
+    ra REAL,
+    dec REAL,
+    tmag REAL,
+    teff REAL,
+    rad REAL,
+    mass REAL,
+    dist REAL,
+    priority REAL NOT NULL DEFAULT 0.0,
+    cohort TEXT NOT NULL DEFAULT 'custom',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_targets_cohort_priority
+    ON targets (cohort, priority DESC);
+
+CREATE TABLE IF NOT EXISTS lightcurves (
+    tic INTEGER NOT NULL,
+    sector INTEGER NOT NULL,
+    product TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ok',
+    rel_path TEXT,
+    source TEXT,
+    s3_key TEXT,
+    cadence_s REAL,
+    n_points INTEGER,
+    time_min REAL,
+    time_max REAL,
+    crowdsap REAL,
+    camera INTEGER,
+    ccd INTEGER,
+    bytes_archive INTEGER NOT NULL DEFAULT 0,
+    bytes_raw_fits INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT,
+    error TEXT,
+    fetched_at TEXT NOT NULL,
+    PRIMARY KEY (tic, sector, product)
+);
+
+CREATE INDEX IF NOT EXISTS idx_lightcurves_sector_product
+    ON lightcurves (sector, product, status);
+CREATE INDEX IF NOT EXISTS idx_lightcurves_tic_status
+    ON lightcurves (tic, status);
+
+CREATE TABLE IF NOT EXISTS search_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    pipeline_version TEXT NOT NULL,
+    params_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    targets_total INTEGER NOT NULL DEFAULT 0,
+    targets_done INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS detections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES search_runs(id) ON DELETE CASCADE,
+    tic INTEGER NOT NULL,
+    sectors_json TEXT NOT NULL,
+    product TEXT NOT NULL,
+    period REAL NOT NULL,
+    t0 REAL NOT NULL,
+    duration REAL NOT NULL,
+    depth REAL NOT NULL,
+    snr REAL NOT NULL,
+    sde REAL NOT NULL,
+    n_transits INTEGER NOT NULL,
+    tls_sde REAL,
+    tls_period REAL,
+    tls_depth REAL,
+    odd_even_sigma REAL,
+    secondary_sigma REAL,
+    vet_status TEXT NOT NULL DEFAULT 'pending',
+    vet_json TEXT,
+    user_verdict TEXT NOT NULL DEFAULT 'unreviewed',
+    user_notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_detections_run_snr
+    ON detections (run_id, snr DESC);
+CREATE INDEX IF NOT EXISTS idx_detections_tic
+    ON detections (tic);
+"""
+
+
+def utcnow_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@dataclass(frozen=True)
+class TargetRow:
+    tic: int
+    ra: float | None = None
+    dec: float | None = None
+    tmag: float | None = None
+    teff: float | None = None
+    rad: float | None = None
+    mass: float | None = None
+    dist: float | None = None
+    priority: float = 0.0
+    cohort: str = "custom"
+    notes: str = ""
+
+
+class Database:
+    """Thin, thread-safe wrapper around the local SQLite WAL database."""
+
+    def __init__(self, path: Path | str) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path, timeout=30.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA busy_timeout=15000")
+        conn.execute("PRAGMA foreign_keys=ON")
+        return conn
+
+    def _init_schema(self) -> None:
+        with self.connect() as conn:
+            conn.executescript(SCHEMA_SQL)
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', ?)",
+                (str(SCHEMA_VERSION),),
+            )
+
+    # ---- Targets ----
+
+    def upsert_targets(self, targets: Iterable[TargetRow]) -> int:
+        now = utcnow_iso()
+        rows = [
+            (
+                int(t.tic),
+                t.ra,
+                t.dec,
+                t.tmag,
+                t.teff,
+                t.rad,
+                t.mass,
+                t.dist,
+                float(t.priority),
+                t.cohort,
+                t.notes,
+                now,
+                now,
+            )
+            for t in targets
+        ]
+        if not rows:
+            return 0
+        with self.connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO targets (
+                    tic, ra, dec, tmag, teff, rad, mass, dist,
+                    priority, cohort, notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(tic) DO UPDATE SET
+                    ra = COALESCE(excluded.ra, targets.ra),
+                    dec = COALESCE(excluded.dec, targets.dec),
+                    tmag = COALESCE(excluded.tmag, targets.tmag),
+                    teff = COALESCE(excluded.teff, targets.teff),
+                    rad = COALESCE(excluded.rad, targets.rad),
+                    mass = COALESCE(excluded.mass, targets.mass),
+                    dist = COALESCE(excluded.dist, targets.dist),
+                    priority = MAX(targets.priority, excluded.priority),
+                    cohort = CASE WHEN targets.cohort = 'custom' THEN excluded.cohort ELSE targets.cohort END,
+                    updated_at = excluded.updated_at
+                """,
+                rows,
+            )
+        return len(rows)
+
+    def list_targets(
+        self,
+        *,
+        cohort: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM targets"
+        params: list[Any] = []
+        if cohort:
+            sql += " WHERE cohort = ?"
+            params.append(cohort)
+        sql += " ORDER BY priority DESC, tic ASC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(int(limit))
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def get_target_tics(
+        self,
+        *,
+        cohort: str | None = None,
+        limit: int | None = None,
+    ) -> list[int]:
+        sql = "SELECT tic FROM targets"
+        params: list[Any] = []
+        if cohort:
+            sql += " WHERE cohort = ?"
+            params.append(cohort)
+        sql += " ORDER BY priority DESC, tic ASC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(int(limit))
+        with self.connect() as conn:
+            return [int(r["tic"]) for r in conn.execute(sql, params).fetchall()]
+
+    # ---- Light curves ----
+
+    def record_lightcurve(
+        self,
+        *,
+        tic: int,
+        sector: int,
+        product: str,
+        status: str,
+        rel_path: str | None = None,
+        source: str | None = None,
+        s3_key: str | None = None,
+        cadence_s: float | None = None,
+        n_points: int | None = None,
+        time_min: float | None = None,
+        time_max: float | None = None,
+        crowdsap: float | None = None,
+        camera: int | None = None,
+        ccd: int | None = None,
+        bytes_archive: int = 0,
+        bytes_raw_fits: int = 0,
+        sha256: str | None = None,
+        error: str | None = None,
+    ) -> None:
+        now = utcnow_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO lightcurves (
+                    tic, sector, product, status, rel_path, source, s3_key,
+                    cadence_s, n_points, time_min, time_max, crowdsap,
+                    camera, ccd, bytes_archive, bytes_raw_fits, sha256,
+                    error, fetched_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(tic, sector, product) DO UPDATE SET
+                    status = excluded.status,
+                    rel_path = excluded.rel_path,
+                    source = excluded.source,
+                    s3_key = excluded.s3_key,
+                    cadence_s = excluded.cadence_s,
+                    n_points = excluded.n_points,
+                    time_min = excluded.time_min,
+                    time_max = excluded.time_max,
+                    crowdsap = excluded.crowdsap,
+                    camera = excluded.camera,
+                    ccd = excluded.ccd,
+                    bytes_archive = excluded.bytes_archive,
+                    bytes_raw_fits = excluded.bytes_raw_fits,
+                    sha256 = excluded.sha256,
+                    error = excluded.error,
+                    fetched_at = excluded.fetched_at
+                """,
+                (
+                    int(tic),
+                    int(sector),
+                    str(product),
+                    str(status),
+                    rel_path,
+                    source,
+                    s3_key,
+                    cadence_s,
+                    n_points,
+                    time_min,
+                    time_max,
+                    crowdsap,
+                    camera,
+                    ccd,
+                    int(bytes_archive),
+                    int(bytes_raw_fits),
+                    sha256,
+                    error,
+                    now,
+                ),
+            )
+
+    def get_archived_keys(self, *, status: str = "ok") -> set[tuple[int, int, str]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT tic, sector, product FROM lightcurves WHERE status = ?",
+                (status,),
+            ).fetchall()
+        return {(int(r["tic"]), int(r["sector"]), str(r["product"])) for r in rows}
+
+    def list_lightcurves_for_tic(
+        self,
+        tic: int,
+        *,
+        product: str | None = None,
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM lightcurves WHERE tic = ? AND status = 'ok'"
+        params: list[Any] = [int(tic)]
+        if product:
+            sql += " AND product = ?"
+            params.append(product)
+        sql += " ORDER BY sector ASC, product ASC"
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def archive_stats(self) -> dict[str, Any]:
+        with self.connect() as conn:
+            targets_total = conn.execute("SELECT COUNT(*) FROM targets").fetchone()[0]
+            cohorts = {
+                str(r["cohort"]): int(r["n"])
+                for r in conn.execute(
+                    "SELECT cohort, COUNT(*) AS n FROM targets GROUP BY cohort"
+                ).fetchall()
+            }
+            lc_summary = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_rows,
+                    SUM(CASE WHEN status = 'ok' THEN 1 ELSE 0 END) AS ok_rows,
+                    SUM(CASE WHEN status = 'missing' THEN 1 ELSE 0 END) AS missing_rows,
+                    SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS error_rows,
+                    COUNT(DISTINCT CASE WHEN status = 'ok' THEN tic END) AS unique_tics,
+                    COUNT(DISTINCT CASE WHEN status = 'ok' THEN sector END) AS unique_sectors,
+                    COALESCE(SUM(CASE WHEN status = 'ok' THEN bytes_archive ELSE 0 END), 0) AS bytes_archive,
+                    COALESCE(SUM(CASE WHEN status = 'ok' THEN bytes_raw_fits ELSE 0 END), 0) AS bytes_raw_fits
+                FROM lightcurves
+                """
+            ).fetchone()
+            by_product = {
+                str(r["product"]): {
+                    "count": int(r["n"]),
+                    "unique_tics": int(r["tics"]),
+                    "bytes_archive": int(r["bytes_archive"]),
+                    "bytes_raw_fits": int(r["bytes_raw_fits"]),
+                }
+                for r in conn.execute(
+                    """
+                    SELECT product,
+                           COUNT(*) AS n,
+                           COUNT(DISTINCT tic) AS tics,
+                           COALESCE(SUM(bytes_archive), 0) AS bytes_archive,
+                           COALESCE(SUM(bytes_raw_fits), 0) AS bytes_raw_fits
+                    FROM lightcurves
+                    WHERE status = 'ok'
+                    GROUP BY product
+                    """
+                ).fetchall()
+            }
+            multi_sector_tics = conn.execute(
+                """
+                SELECT COUNT(*) FROM (
+                    SELECT tic FROM lightcurves
+                    WHERE status = 'ok'
+                    GROUP BY tic
+                    HAVING COUNT(DISTINCT sector) >= 2
+                )
+                """
+            ).fetchone()[0]
+
+        return {
+            "targets_total": int(targets_total),
+            "targets_by_cohort": cohorts,
+            "lightcurves_ok": int(lc_summary["ok_rows"] or 0),
+            "lightcurves_missing": int(lc_summary["missing_rows"] or 0),
+            "lightcurves_error": int(lc_summary["error_rows"] or 0),
+            "unique_tics_archived": int(lc_summary["unique_tics"] or 0),
+            "multi_sector_tics": int(multi_sector_tics),
+            "unique_sectors": int(lc_summary["unique_sectors"] or 0),
+            "bytes_archive": int(lc_summary["bytes_archive"] or 0),
+            "bytes_raw_fits": int(lc_summary["bytes_raw_fits"] or 0),
+            "by_product": by_product,
+        }
+
+    # ---- Search runs (Phase 2 ready) ----
+
+    def create_search_run(self, name: str, pipeline_version: str, params: dict[str, Any]) -> int:
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO search_runs (name, pipeline_version, params_json, started_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (name, pipeline_version, json.dumps(params, sort_keys=True), utcnow_iso()),
+            )
+            return int(cur.lastrowid)
