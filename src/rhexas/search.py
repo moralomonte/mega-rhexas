@@ -65,6 +65,7 @@ class DetectionCandidate:
     # Compact live-UI telemetry (not stored in main numeric columns)
     passed: bool = False
     error: str | None = None
+    preview: dict[str, Any] | None = None
 
 
 @dataclass
@@ -400,7 +401,9 @@ def _run_bls_two_pass(
     f_bin: np.ndarray,
     e_bin: np.ndarray,
     cfg: SearchConfig,
-) -> dict[str, float] | None:
+    *,
+    include_pgram: bool = False,
+) -> dict[str, float | Any] | None:
     """Global BLS screen followed by fine local frequency zoom around top peaks."""
     span = float(t_bin[-1] - t_bin[0])
     if span <= 1.0 or len(t_bin) < cfg.min_points:
@@ -438,6 +441,19 @@ def _run_bls_two_pass(
 
     sde = _compute_sde(power)
 
+    pgram_p: list[float] | None = None
+    pgram_w: list[float] | None = None
+    if include_pgram and len(periods) > 0:
+        n_p = len(periods)
+        step = max(1, n_p // 160)
+        idx_list = list(range(0, n_p, step))
+        imax_all = int(np.nanargmax(np.nan_to_num(power, nan=-np.inf)))
+        if imax_all not in idx_list:
+            idx_list.append(imax_all)
+            idx_list.sort()
+        pgram_p = [round(float(periods[i]), 4) for i in idx_list]
+        pgram_w = [round(float(power[i]), 3) if np.isfinite(power[i]) else 0.0 for i in idx_list]
+
     # Fine zoom around top 3 well-separated peaks to lock phase across multi-year baselines
     order = np.argsort(np.nan_to_num(power, nan=-np.inf))[::-1]
     peak_periods: list[float] = []
@@ -474,6 +490,8 @@ def _run_bls_two_pass(
                 "depth": float(z.depth[imax]),
                 "snr_bls": float(zp[imax]),
                 "sde": sde,
+                "pgram_p": pgram_p,
+                "pgram_w": pgram_w,
             }
 
     return best
@@ -544,6 +562,47 @@ def _run_tls_refinement(
     }
 
 
+def _build_live_preview(
+    t_bin: np.ndarray,
+    f_bin: np.ndarray,
+    *,
+    period: float,
+    t0: float,
+    duration: float,
+    pgram_p: list[float] | None,
+    pgram_w: list[float] | None,
+) -> dict[str, Any]:
+    """Tiny downsampled payload for real-time Mission Console visualization."""
+    n = len(t_bin)
+    step = max(1, n // 220)
+    lc_t = [round(float(x), 4) for x in t_bin[::step]]
+    lc_f = [round(float(x), 6) for x in f_bin[::step]]
+
+    fold_h: list[float] = []
+    fold_f: list[float] = []
+    if period > 0 and duration > 0 and n > 0:
+        phase_h = _phase_distance(t_bin, period, t0) * period * 24.0
+        win_h = max(duration * 24.0 * 3.5, 4.0)
+        sel = np.abs(phase_h) <= win_h
+        if int(np.sum(sel)) >= 8:
+            ph = phase_h[sel]
+            pf = f_bin[sel]
+            order = np.argsort(ph)
+            ph, pf = ph[order], pf[order]
+            f_step = max(1, len(ph) // 160)
+            fold_h = [round(float(x), 3) for x in ph[::f_step]]
+            fold_f = [round(float(x), 6) for x in pf[::f_step]]
+
+    return {
+        "lc_t": lc_t,
+        "lc_f": lc_f,
+        "pgram_p": pgram_p or [],
+        "pgram_w": pgram_w or [],
+        "fold_h": fold_h,
+        "fold_f": fold_f,
+    }
+
+
 def search_records(
     tic: int,
     records: list[LightCurveRecord],
@@ -552,6 +611,7 @@ def search_records(
     stellar_rad: float | None = None,
     stellar_mass: float | None = None,
     prefer_product: str = "spoc",
+    include_preview: bool = False,
 ) -> DetectionCandidate:
     """Run full multi-sector detrend -> BLS -> diagnostics -> TLS search on loaded records."""
     # Deduplicate overlapping sectors (prefer 2-min SPOC, fill missing sectors with QLP)
@@ -628,7 +688,7 @@ def search_records(
     crowdsap_med = float(np.median(crowdsaps)) if crowdsaps else None
 
     t_bin, f_bin, e_bin = bin_lightcurve(t_all, f_all, e_all, bin_minutes=search_cfg.bin_minutes)
-    bls_hit = _run_bls_two_pass(t_bin, f_bin, e_bin, search_cfg)
+    bls_hit = _run_bls_two_pass(t_bin, f_bin, e_bin, search_cfg, include_pgram=include_preview)
     if bls_hit is None:
         return DetectionCandidate(
             tic=tic, sectors=sectors_used, product=prod_label, period=0.0, t0=0.0, duration=0.0,
@@ -677,6 +737,20 @@ def search_records(
                 stellar_mass=stellar_mass,
             )
 
+    preview = (
+        _build_live_preview(
+            t_bin,
+            f_bin,
+            period=bls_hit["period"],
+            t0=bls_hit["t0"],
+            duration=bls_hit["duration"],
+            pgram_p=bls_hit.get("pgram_p"),
+            pgram_w=bls_hit.get("pgram_w"),
+        )
+        if include_preview
+        else None
+    )
+
     return DetectionCandidate(
         tic=tic,
         sectors=sectors_used,
@@ -705,12 +779,15 @@ def search_records(
         centroid_sigma=c_sigma,
         crowdsap=crowdsap_med,
         passed=passed,
+        preview=preview,
     )
 
 
-def _worker_search_tic(task: tuple[int, list[str], SearchConfig, float | None, float | None, str]) -> DetectionCandidate:
+def _worker_search_tic(
+    task: tuple[int, list[str], SearchConfig, float | None, float | None, str, bool]
+) -> DetectionCandidate:
     """Spawn-safe top-level worker function for ProcessPoolExecutor on Windows."""
-    tic, paths, search_cfg, rad, mass, prefer = task
+    tic, paths, search_cfg, rad, mass, prefer, include_preview = task
     try:
         records = [load_lightcurve(Path(p)) for p in paths]
         return search_records(
@@ -720,6 +797,7 @@ def _worker_search_tic(task: tuple[int, list[str], SearchConfig, float | None, f
             stellar_rad=rad,
             stellar_mass=mass,
             prefer_product=prefer,
+            include_preview=include_preview,
         )
     except Exception as exc:
         return DetectionCandidate(
@@ -741,6 +819,8 @@ def run_search(
     procs: int | None = None,
     run_name: str | None = None,
     prefer_product: str = "spoc",
+    include_preview: bool = False,
+    stop_check: Callable[[], bool] | None = None,
     on_result: Callable[[DetectionCandidate, int, int], None] | None = None,
 ) -> SearchSummary:
     """Run multi-sector BLS -> TLS search across archived targets and persist hits in SQLite."""
@@ -751,7 +831,7 @@ def run_search(
         tics = tics[:limit]
 
     target_meta = db.get_targets_map(tics)
-    tasks: list[tuple[int, list[str], SearchConfig, float | None, float | None, str]] = []
+    tasks: list[tuple[int, list[str], SearchConfig, float | None, float | None, str, bool]] = []
     skipped = 0
 
     for tic in tics:
@@ -770,6 +850,7 @@ def run_search(
                 meta.get("rad"),
                 meta.get("mass"),
                 prefer_product,
+                include_preview,
             )
         )
 
@@ -791,6 +872,7 @@ def run_search(
     searched = 0
     found = 0
     errors = 0
+    cancelled = False
 
     def _handle(cand: DetectionCandidate) -> None:
         nonlocal searched, found, errors
@@ -805,14 +887,22 @@ def run_search(
 
     if len(tasks) <= 1 or n_procs == 1:
         for task in tasks:
+            if stop_check is not None and stop_check():
+                cancelled = True
+                break
             _handle(_worker_search_tic(task))
     else:
         with ProcessPoolExecutor(max_workers=n_procs) as pool:
             futures = [pool.submit(_worker_search_tic, task) for task in tasks]
             for fut in as_completed(futures):
+                if stop_check is not None and stop_check():
+                    cancelled = True
+                    for pending in futures:
+                        pending.cancel()
+                    break
                 _handle(fut.result())
 
-    db.finish_search_run(run_id, status="completed", targets_done=searched)
+    db.finish_search_run(run_id, status="stopped" if cancelled else "completed", targets_done=searched)
     return SearchSummary(
         run_id=run_id,
         targets_total=len(tasks),

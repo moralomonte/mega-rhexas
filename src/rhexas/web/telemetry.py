@@ -1,0 +1,355 @@
+"""Decoupled background job manager and WebSocket live event hub.
+
+Guarantees that UI rendering or slow browser tabs NEVER backpressure or stall
+the science workers: each subscriber gets a small bounded asyncio queue and
+oldest visual frames are dropped if a client falls behind.
+"""
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from collections import deque
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from ..config import Config
+from ..db import Database, utcnow_iso
+from ..fetch import (
+    ArchiveFetcher,
+    FetchSummary,
+    discover_observations_for_tics,
+    list_sector_items_from_s3,
+)
+from ..search import DetectionCandidate, run_search
+from ..targets import discover_mk_dwarfs_in_sector, parse_tics_text
+from ..vetting import run_vetting
+
+
+@dataclass
+class JobState:
+    status: str = "idle"  # "idle", "running", "stopping", "completed", "stopped", "error"
+    kind: str | None = None  # "discover", "fetch", "search", "vet"
+    label: str = ""
+    done: int = 0
+    total: int = 0
+    hits: int = 0
+    rate: float = 0.0
+    started_at: str | None = None
+    finished_at: str | None = None
+    message: str = ""
+    error: str | None = None
+
+
+class EventHub:
+    """Thread-safe pub/sub hub bridging worker threads to FastAPI WebSockets."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._logs: deque[dict[str, Any]] = deque(maxlen=120)
+        self._latest_star: dict[str, Any] | None = None
+
+    def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        with self._lock:
+            self._loop = loop
+
+    def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=32)
+        with self._lock:
+            self._subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue[dict[str, Any]]) -> None:
+        with self._lock:
+            self._subscribers.discard(q)
+
+    def publish(self, event: dict[str, Any]) -> None:
+        event.setdefault("ts", utcnow_iso())
+        etype = event.get("type")
+        with self._lock:
+            if etype == "log":
+                self._logs.append(event)
+            elif etype == "star_scanned":
+                self._latest_star = event
+            loop = self._loop
+            subs = list(self._subscribers)
+
+        if loop is None or loop.is_closed() or not subs:
+            return
+
+        def _deliver() -> None:
+            for q in subs:
+                if q.full():
+                    try:
+                        q.get_nowait()  # Drop oldest visual frame rather than stalling
+                    except asyncio.QueueEmpty:
+                        pass
+                try:
+                    q.put_nowait(event)
+                except asyncio.QueueFull:
+                    pass
+
+        try:
+            loop.call_soon_threadsafe(_deliver)
+        except RuntimeError:
+            pass
+
+    def log(self, text: str, *, level: str = "info") -> None:
+        self.publish({"type": "log", "level": level, "text": text})
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "logs": list(self._logs)[-50:],
+                "latest_star": self._latest_star,
+            }
+
+
+class JobManager:
+    """Runs one background science/archive job at a time with clean cooperative stop."""
+
+    def __init__(self, cfg: Config, db: Database, hub: EventHub) -> None:
+        self.cfg = cfg
+        self.db = db
+        self.hub = hub
+        self._lock = threading.Lock()
+        self._state = JobState()
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def get_state(self) -> dict[str, Any]:
+        with self._lock:
+            return asdict(self._state)
+
+    def _update(self, **kwargs: Any) -> None:
+        with self._lock:
+            for k, v in kwargs.items():
+                setattr(self._state, k, v)
+            snap = asdict(self._state)
+        self.hub.publish({"type": "job_state", "job": snap})
+
+    def is_running(self) -> bool:
+        with self._lock:
+            return self._thread is not None and self._thread.is_alive()
+
+    def stop(self) -> dict[str, Any]:
+        self._stop_event.set()
+        if self.is_running():
+            self._update(status="stopping", message="Stopping after active unit finishes...")
+            self.hub.log("Stop requested — finishing in-flight work cleanly.", level="warn")
+        return self.get_state()
+
+    def _start_thread(self, kind: str, label: str, target_fn) -> dict[str, Any]:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                raise RuntimeError(f"Another job is already running ({self._state.label})")
+            self._stop_event.clear()
+            self._state = JobState(
+                status="running",
+                kind=kind,
+                label=label,
+                started_at=utcnow_iso(),
+                message=f"Starting {label}...",
+            )
+            t = threading.Thread(target=self._run_wrapper, args=(target_fn,), name=f"rhexas-{kind}", daemon=True)
+            self._thread = t
+            snap = asdict(self._state)
+
+        self.hub.publish({"type": "job_state", "job": snap})
+        self.hub.log(f"Started job: {label}")
+        t.start()
+        return snap
+
+    def _run_wrapper(self, target_fn) -> None:
+        try:
+            msg = target_fn()
+            final = "stopped" if self._stop_event.is_set() else "completed"
+            self._update(status=final, finished_at=utcnow_iso(), message=msg or final)
+            self.hub.log(f"Job {final}: {msg or self._state.label}")
+        except Exception as exc:
+            self._update(
+                status="error",
+                finished_at=utcnow_iso(),
+                error=f"{type(exc).__name__}: {exc}",
+                message=f"Error: {exc}",
+            )
+            self.hub.log(f"Job failed: {type(exc).__name__}: {exc}", level="error")
+
+    # ---- Concrete jobs ----
+
+    def start_discover(self, *, sector: int, product: str = "spoc", scan_limit: int = 500) -> dict[str, Any]:
+        label = f"Discover M/K-dwarfs (Sector {sector} {product.upper()})"
+
+        def _work() -> str:
+            self._update(total=scan_limit, message=f"Listing Sector {sector} ({product.upper()}) on AWS S3...")
+            res = discover_mk_dwarfs_in_sector(
+                self.cfg,
+                self.db,
+                sector=sector,
+                product=product,
+                scan_limit=scan_limit,
+            )
+            self._update(done=res["sector_sampled"], total=res["sector_sampled"], hits=res["saved"])
+            return (
+                f"Sampled {res['sector_sampled']} TICs in S{sector}: "
+                f"saved {res['saved']} ({res['mdwarf']} M-dwarfs, {res['kdwarf']} K-dwarfs)"
+            )
+
+        return self._start_thread("discover", label, _work)
+
+    def start_fetch(
+        self,
+        *,
+        cohort: str | None = "mdwarf",
+        limit: int = 20,
+        products: tuple[str, ...] = ("spoc", "qlp"),
+        sector: int | None = None,
+        tics_text: str | None = None,
+    ) -> dict[str, Any]:
+        label = f"Archive S3 light curves ({cohort or f'S{sector}' or 'custom'})"
+
+        def _work() -> str:
+            if tics_text:
+                tics = parse_tics_text(tics_text)
+                self._update(message=f"Resolving sectors for {len(tics)} custom TIC(s)...")
+                items = discover_observations_for_tics(tics, products=products)
+            elif sector is not None and not cohort:
+                items = []
+                for prod in products:
+                    items.extend(list_sector_items_from_s3(sector, product=prod, limit=limit))
+            else:
+                tics = self.db.get_target_tics(cohort=cohort, limit=limit)
+                self._update(message=f"Resolving all sectors for {len(tics)} {cohort or ''} target(s)...")
+                items = discover_observations_for_tics(tics, products=products)
+
+            if not items:
+                return "No matching light curves found."
+
+            self._update(total=len(items), done=0, message=f"Fetching {len(items)} files from AWS S3...")
+            fetcher = ArchiveFetcher(self.cfg, self.db)
+
+            def _on_prog(s: FetchSummary) -> None:
+                if self._stop_event.is_set():
+                    fetcher._stop_event.set()
+                done = s.downloaded + s.skipped_cached + s.missing + s.errors
+                rate = (s.downloaded / s.elapsed_s) if s.elapsed_s > 0 else 0.0
+                self._update(
+                    done=done,
+                    total=s.requested,
+                    hits=s.downloaded,
+                    rate=round(rate, 2),
+                    message=f"S3 archiving {done}/{s.requested} ({s.downloaded} new, {s.skipped_cached} cached)",
+                )
+
+            summary = fetcher.fetch_items(items, on_progress=_on_prog)
+            ratio = (summary.bytes_raw_fits / summary.bytes_archive) if summary.bytes_archive > 0 else 0.0
+            return (
+                f"Downloaded {summary.downloaded}, cached {summary.skipped_cached}, "
+                f"missing {summary.missing} in {summary.elapsed_s:.1f}s ({ratio:.1f}x compression)"
+            )
+
+        return self._start_thread("fetch", label, _work)
+
+    def start_search(
+        self,
+        *,
+        cohort: str | None = None,
+        limit: int | None = None,
+        auto_vet: bool = True,
+        with_gaia: bool = True,
+        enable_tls: bool = True,
+    ) -> dict[str, Any]:
+        label = f"Multi-sector BLS+TLS search ({cohort or 'all archived'})"
+
+        def _work() -> str:
+            from dataclasses import replace
+
+            run_cfg = replace(self.cfg, search=replace(self.cfg.search, enable_tls=enable_tls))
+            t0 = time.perf_counter()
+            targets_map = self.db.get_targets_map(self.db.list_archived_tics(cohort=cohort, limit=limit))
+
+            def _on_res(cand: DetectionCandidate, done: int, total: int) -> None:
+                elapsed = max(time.perf_counter() - t0, 0.01)
+                self._update(
+                    done=done,
+                    total=total,
+                    hits=self._state.hits + (1 if cand.passed else 0),
+                    rate=round(done / elapsed, 2),
+                    message=f"Scanned TIC {cand.tic} ({done}/{total}) — {len(cand.sectors)} sector(s)",
+                )
+                tinfo = targets_map.get(cand.tic) or {}
+                self.hub.publish(
+                    {
+                        "type": "star_scanned",
+                        "tic": cand.tic,
+                        "ra": tinfo.get("ra"),
+                        "dec": tinfo.get("dec"),
+                        "tmag": tinfo.get("tmag"),
+                        "teff": tinfo.get("teff"),
+                        "sectors": cand.sectors,
+                        "product": cand.product,
+                        "period": round(cand.period, 5),
+                        "depth_ppm": round(cand.depth * 1e6, 1),
+                        "snr": round(cand.snr, 2),
+                        "sde": round(cand.sde, 2),
+                        "tls_sde": round(cand.tls_sde, 2) if cand.tls_sde is not None else None,
+                        "passed": cand.passed,
+                        "preview": cand.preview,
+                        "done": done,
+                        "total": total,
+                    }
+                )
+                if cand.passed:
+                    self.hub.log(
+                        f"HIT: TIC {cand.tic} P={cand.period:.4f}d depth={cand.depth*1e6:.0f}ppm "
+                        f"SNR={cand.snr:.1f} SDE={cand.sde:.1f}"
+                        + (f" TLS={cand.tls_sde:.1f}" if cand.tls_sde is not None else ""),
+                        level="hit",
+                    )
+
+            summary = run_search(
+                run_cfg,
+                self.db,
+                cohort=cohort,
+                limit=limit,
+                include_preview=True,
+                stop_check=self._stop_event.is_set,
+                on_result=_on_res,
+            )
+
+            vet_note = ""
+            if auto_vet and summary.candidates_found > 0 and not self._stop_event.is_set():
+                self._update(message=f"Auto-vetting {summary.candidates_found} detection(s)...")
+                reps = run_vetting(
+                    self.cfg,
+                    self.db,
+                    run_id=summary.run_id,
+                    only_pending=True,
+                    with_gaia=with_gaia,
+                )
+                n_clean = sum(1 for r in reps if r.verdict == "candidate")
+                vet_note = f"; vetted {len(reps)} ({n_clean} clean candidate(s))"
+
+            return (
+                f"Run #{summary.run_id}: searched {summary.targets_searched} stars in "
+                f"{summary.elapsed_s:.1f}s, {summary.candidates_found} hit(s){vet_note}"
+            )
+
+        return self._start_thread("search", label, _work)
+
+    def start_vet(self, *, only_pending: bool = False, with_gaia: bool = True) -> dict[str, Any]:
+        label = "Automated vetting (TOI/CTOI/Confirmed + Gaia DR3)"
+
+        def _work() -> str:
+            reps = run_vetting(
+                self.cfg,
+                self.db,
+                only_pending=only_pending,
+                with_gaia=with_gaia,
+            )
+            self._update(done=len(reps), total=len(reps), hits=sum(1 for r in reps if r.verdict == "candidate"))
+            return f"Vetted {len(reps)} detection(s)"
+
+        return self._start_thread("vet", label, _work)

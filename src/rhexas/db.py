@@ -592,3 +592,43 @@ class Database:
                 """,
                 (str(verdict), str(notes), utcnow_iso(), int(detection_id)),
             )
+
+    def get_detection(self, detection_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM detections WHERE id = ?", (int(detection_id),)).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_search_runs(self, *, limit: int = 15) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM search_runs ORDER BY id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_sky_points(self, *, limit: int = 2000) -> list[dict[str, Any]]:
+        """Compact celestial coordinates + archive/detection state for the live sky map."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    t.tic, t.ra, t.dec, t.tmag, t.teff, t.rad, t.cohort, t.priority,
+                    COUNT(DISTINCT CASE WHEN l.status = 'ok' THEN l.sector END) AS n_sectors,
+                    MAX(d.id) AS latest_det_id,
+                    (
+                        SELECT d2.vet_status FROM detections d2
+                        WHERE d2.tic = t.tic
+                        ORDER BY d2.snr DESC, d2.id DESC
+                        LIMIT 1
+                    ) AS best_verdict
+                FROM targets t
+                LEFT JOIN lightcurves l ON l.tic = t.tic AND l.status = 'ok'
+                LEFT JOIN detections d ON d.tic = t.tic
+                WHERE t.ra IS NOT NULL AND t.dec IS NOT NULL
+                GROUP BY t.tic
+                ORDER BY n_sectors DESC, t.priority DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+        return [dict(r) for r in rows]

@@ -357,6 +357,34 @@ def _cmd_candidates(cfg: Config, db: Database, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ui(cfg: Config, _db: Database, args: argparse.Namespace) -> int:
+    try:
+        import uvicorn
+    except ImportError as exc:
+        raise SystemExit(
+            'UI dependencies missing. Install with: pip install -e ".[ui]"'
+        ) from exc
+
+    from .web.app import create_app
+
+    url = f"http://{args.host}:{args.port}"
+    print(f"Starting Mega Rhexas v{__version__} Mission Console at {url}")
+    if not args.no_browser:
+        import threading
+        import webbrowser
+
+        def _open() -> None:
+            import time
+            time.sleep(1.0)
+            webbrowser.open(url)
+
+        threading.Thread(target=_open, daemon=True).start()
+
+    app = create_app(cfg)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rhexas",
@@ -439,6 +467,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_cand.add_argument("--verdict", default=None, help="Filter by vet_status (candidate, ambiguous, likely_fp, known_confirmed, ...)")
     p_cand.add_argument("--limit", type=int, default=25)
     p_cand.set_defaults(handler=_cmd_candidates)
+
+    # ui
+    p_ui = sub.add_parser("ui", help="Launch the real-time Mission Console and Candidate Workbench web app")
+    p_ui.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1)")
+    p_ui.add_argument("--port", type=int, default=8080, help="Port (default: 8080)")
+    p_ui.add_argument("--no-browser", action="store_true", help="Do not auto-open browser window")
+    p_ui.set_defaults(handler=_cmd_ui)
 
     return p
 

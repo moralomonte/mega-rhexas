@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mega Rhexas v2 — Exoplanet Observatory</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img id="logoSpin" class="logo" src="/assets/triskelion.svg" alt="Mega Rhexas" />
+      <div>
+        <div class="brand-title">MEGA RHEXAS <span class="badge-v2">v2</span></div>
+        <div class="brand-sub">Personal TESS Exoplanet Observatory</div>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="mission">Mission Console</button>
+      <button class="tab" data-tab="workbench">
+        Candidate Workbench <span id="tabCandCount" class="pill">0</span>
+      </button>
+      <button class="tab" data-tab="archive">Archive &amp; Targets</button>
+    </nav>
+
+    <div class="top-status">
+      <span id="wsDot" class="dot offline"></span>
+      <span id="wsLabel" class="mono-sm">Connecting…</span>
+      <span class="sep">|</span>
+      <span id="diskLabel" class="mono-sm">-- GB free</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- ==================== TAB 1: MISSION CONSOLE ==================== -->
+    <section id="tab-mission" class="tab-panel active">
+      <div class="kpi-row">
+        <div class="kpi-card">
+          <div class="kpi-label">Archived Light Curves</div>
+          <div id="kpiLc" class="kpi-value">--</div>
+          <div id="kpiLcSub" class="kpi-sub">SPOC + QLP local .npz</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Multi-Sector Targets</div>
+          <div id="kpiMulti" class="kpi-value">--</div>
+          <div id="kpiMultiSub" class="kpi-sub">Stitched baselines</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Archive Compression</div>
+          <div id="kpiComp" class="kpi-value">--</div>
+          <div id="kpiCompSub" class="kpi-sub">Local disk vs raw FITS</div>
+        </div>
+        <div class="kpi-card accent-emerald">
+          <div class="kpi-label">Detections</div>
+          <div id="kpiHits" class="kpi-value">--</div>
+          <div id="kpiHitsSub" class="kpi-sub">Click Workbench to inspect</div>
+        </div>
+      </div>
+
+      <!-- Command Deck -->
+      <div class="card command-deck">
+        <div class="card-head">
+          <div class="card-title">Pipeline Control Deck</div>
+          <div class="job-pill-wrap">
+            <span id="jobStatusBadge" class="badge idle">IDLE</span>
+            <span id="jobMessage" class="mono-sm muted">Ready on local C:\mega-rhexas\data archive</span>
+          </div>
+        </div>
+
+        <div class="progress-track">
+          <div id="jobProgressBar" class="progress-fill" style="width: 0%"></div>
+        </div>
+
+        <div class="controls-grid">
+          <div class="ctrl-group">
+            <label>1. Discover M/K-Dwarfs</label>
+            <div class="ctrl-inline">
+              <input id="inpDiscSector" type="number" value="107" min="1" max="150" title="TESS Sector" />
+              <select id="inpDiscProduct">
+                <option value="spoc">SPOC</option>
+                <option value="qlp">QLP FFI</option>
+              </select>
+              <input id="inpDiscLimit" type="number" value="500" min="50" max="5000" step="50" title="Sample Limit" />
+              <button id="btnDiscover" class="btn">Discover</button>
+            </div>
+          </div>
+
+          <div class="ctrl-group">
+            <label>2. Archive from AWS S3</label>
+            <div class="ctrl-inline">
+              <select id="inpFetchCohort">
+                <option value="mdwarf">M-Dwarfs</option>
+                <option value="kdwarf">K-Dwarfs</option>
+                <option value="">All Targets</option>
+              </select>
+              <input id="inpFetchLimit" type="number" value="20" min="1" max="500" title="Targets Limit" />
+              <button id="btnFetch" class="btn btn-cyan">Fetch S3</button>
+            </div>
+          </div>
+
+          <div class="ctrl-group">
+            <label>3. Multi-Sector BLS → TLS Search</label>
+            <div class="ctrl-inline">
+              <select id="inpSearchCohort">
+                <option value="">All Archived</option>
+                <option value="mdwarf">M-Dwarfs</option>
+                <option value="kdwarf">K-Dwarfs</option>
+              </select>
+              <label class="chk"><input id="chkAutoVet" type="checkbox" checked /> Auto-Vet</label>
+              <label class="chk"><input id="chkTls" type="checkbox" checked /> TLS</label>
+              <button id="btnSearch" class="btn btn-emerald">Start Search</button>
+              <button id="btnStop" class="btn btn-rose" disabled>Stop</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Telemetry Visualizers -->
+      <div class="mission-grid">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Live Star Scanner</div>
+              <div id="liveStarMeta" class="mono-sm muted">Waiting for search telemetry… (or click any candidate to preview)</div>
+            </div>
+            <div class="ctrl-inline">
+              <button id="btnPauseVisual" class="btn btn-ghost btn-sm">Pause Visuals</button>
+            </div>
+          </div>
+          <div class="live-canvases">
+            <div class="plot-box">
+              <div class="plot-caption">Detrended Multi-Sector Flux</div>
+              <canvas id="cvLiveLc" height="150"></canvas>
+            </div>
+            <div class="live-sub-row">
+              <div class="plot-box">
+                <div class="plot-caption">BLS Periodogram (Log Period)</div>
+                <canvas id="cvLivePgram" height="145"></canvas>
+              </div>
+              <div class="plot-box">
+                <div class="plot-caption">Best-Period Phase Fold</div>
+                <canvas id="cvLiveFold" height="145"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Celestial Sky Coverage</div>
+              <div id="skyCaption" class="mono-sm muted">RA / Dec target footprint — click glowing hits to inspect</div>
+            </div>
+            <div class="sky-legend mono-xs">
+              <span><i class="swatch sw-target"></i>Catalog</span>
+              <span><i class="swatch sw-arch"></i>Archived</span>
+              <span><i class="swatch sw-hit"></i>Detection</span>
+            </div>
+          </div>
+          <canvas id="cvSkyMap" height="330"></canvas>
+        </div>
+      </div>
+
+      <div class="card log-card">
+        <div class="card-head">
+          <div class="card-title">Observatory Activity Stream</div>
+          <span class="mono-xs muted">Decoupled WebSocket stream (never blocks compute workers)</span>
+        </div>
+        <div id="logStream" class="log-stream mono-xs"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: CANDIDATE WORKBENCH ==================== -->
+    <section id="tab-workbench" class="tab-panel">
+      <div class="wb-layout">
+        <aside class="card wb-sidebar">
+          <div class="card-head">
+            <div class="card-title">Triage Queue</div>
+            <button id="btnRefreshCands" class="btn btn-ghost btn-sm">Refresh</button>
+          </div>
+          <div class="wb-filters">
+            <select id="fltVerdict">
+              <option value="">All Auto Verdicts</option>
+              <option value="candidate">Clean Candidates</option>
+              <option value="ambiguous">Ambiguous</option>
+              <option value="known_confirmed">Known Confirmed</option>
+              <option value="known_toi">Known TOI</option>
+              <option value="likely_fp">Likely FP</option>
+              <option value="pending">Pending Vet</option>
+            </select>
+            <select id="fltUserVerdict">
+              <option value="">All My Labels</option>
+              <option value="unreviewed">Unreviewed</option>
+              <option value="interesting">Interesting</option>
+              <option value="candidate">My Candidates</option>
+              <option value="false_positive">False Positive</option>
+            </select>
+          </div>
+          <div class="kbd-hint mono-xs muted">Keys: <kbd>J</kbd>/<kbd>K</kbd> next/prev · <kbd>F</kbd> P/2P/½P · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> verdict</div>
+          <div id="candList" class="cand-list"></div>
+        </aside>
+
+        <div id="wbDetail" class="wb-main">
+          <div class="card empty-state">
+            Select a detection from the left queue to inspect its multi-sector light curve, odd/even phase fold, individual transits, aperture mask, and Gaia DR3 neighbors.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: ARCHIVE & TARGETS ==================== -->
+    <section id="tab-archive" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Prioritized M/K-Dwarf Target Catalog</div>
+            <div class="mono-sm muted">Higher priority = smaller, brighter dwarf star (deeper planet transits &amp; higher SNR)</div>
+          </div>
+          <div class="ctrl-inline">
+            <select id="fltTargetCohort">
+              <option value="">All Cohorts</option>
+              <option value="mdwarf">M-Dwarfs</option>
+              <option value="kdwarf">K-Dwarfs</option>
+              <option value="custom">Custom</option>
+            </select>
+            <button id="btnRefreshTargets" class="btn btn-ghost btn-sm">Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>TIC ID</th>
+                <th>Cohort</th>
+                <th>Priority</th>
+                <th>Tmag</th>
+                <th>Teff (K)</th>
+                <th>Radius (R☉)</th>
+                <th>Dist (pc)</th>
+                <th>Archived Sectors</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="targetsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/charts.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
