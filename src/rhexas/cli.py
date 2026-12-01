@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
@@ -17,12 +19,14 @@ from .fetch import (
     free_gb,
     list_sector_items_from_s3,
 )
+from .search import DetectionCandidate, run_search
 from .targets import (
     add_custom_tics,
     discover_mk_dwarfs_in_sector,
     parse_tics_file,
     parse_tics_text,
 )
+from .vetting import run_vetting
 
 
 def _fmt_bytes(n: int) -> str:
@@ -82,6 +86,8 @@ def _cmd_status(cfg: Config, db: Database, _args: argparse.Namespace) -> int:
         )
     if arch_b > 0:
         print(f"  Total archive  : {_fmt_bytes(arch_b)} (from {_fmt_bytes(raw_b)} raw FITS, {ratio:.1f}x compression)")
+    if stats.get("search_runs") or stats.get("detections_by_status"):
+        print(f"  Search runs    : {stats['search_runs']}  detections={stats['detections_by_status']}")
     return 0
 
 
@@ -249,6 +255,108 @@ def _cmd_inspect(cfg: Config, db: Database, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_search(cfg: Config, db: Database, args: argparse.Namespace) -> int:
+    tics: list[int] | None = None
+    if args.tics or args.tics_file:
+        tics = []
+        if args.tics:
+            tics.extend(parse_tics_text(args.tics))
+        if args.tics_file:
+            tics.extend(parse_tics_file(args.tics_file))
+
+    if args.no_tls:
+        cfg = replace(cfg, search=replace(cfg.search, enable_tls=False))
+
+    def _on_result(cand: DetectionCandidate, done: int, total: int) -> None:
+        if cand.passed:
+            tls_txt = f" TLS_SDE={cand.tls_sde:.1f}" if cand.tls_sde is not None else ""
+            print(
+                f"  [HIT {done}/{total}] TIC {cand.tic} ({len(cand.sectors)} sec, {cand.product}): "
+                f"P={cand.period:.4f}d depth={cand.depth * 1e6:.0f}ppm SNR={cand.snr:.1f} "
+                f"SDE={cand.sde:.1f} Ntr={cand.n_transits}{tls_txt}",
+                flush=True,
+            )
+        elif done == total or done % 10 == 0:
+            print(f"  [{done}/{total}] searched (last TIC {cand.tic})", flush=True)
+
+    summary = run_search(
+        cfg,
+        db,
+        tics=tics,
+        cohort=args.cohort,
+        limit=args.limit,
+        procs=args.procs,
+        run_name=args.name,
+        prefer_product=args.prefer,
+        on_result=_on_result,
+    )
+    print(
+        f"Search run #{summary.run_id} finished in {summary.elapsed_s:.2f}s: "
+        f"searched={summary.targets_searched}, skipped={summary.targets_skipped}, "
+        f"hits={summary.candidates_found}, errors={summary.errors}"
+    )
+
+    if args.auto_vet and summary.candidates_found > 0:
+        print("Running automated vetting on new detections...")
+        reports = run_vetting(cfg, db, run_id=summary.run_id, only_pending=True, with_gaia=not args.no_gaia)
+        for rep in reports:
+            rp = f"{rep.rp_earth:.2f} R_e" if rep.rp_earth is not None else "?"
+            flags = ", ".join(rep.hard_flags + rep.soft_flags) or "clean"
+            print(
+                f"  det#{rep.detection_id} TIC {rep.tic}: [{rep.verdict}] "
+                f"score={rep.score:.1f} Rp={rp} ({flags})"
+            )
+    return 0
+
+
+def _cmd_vet(cfg: Config, db: Database, args: argparse.Namespace) -> int:
+    reports = run_vetting(
+        cfg,
+        db,
+        run_id=args.run_id,
+        only_pending=not args.all,
+        with_gaia=not args.no_gaia,
+        refresh_catalogs=args.refresh_catalogs,
+    )
+    if not reports:
+        print("No detections to vet.")
+        return 0
+    print(f"Vetted {len(reports)} detection(s):")
+    for rep in reports:
+        rp = f"{rep.rp_earth:.2f} R_e" if rep.rp_earth is not None else "-"
+        flags = "; ".join(rep.hard_flags + rep.soft_flags) or "clean"
+        print(
+            f"  #{rep.detection_id:<4} TIC {rep.tic:<10}  {rep.verdict:<15}  "
+            f"score={rep.score:>6.1f}  Rp={rp:<9}  {flags}"
+        )
+    return 0
+
+
+def _cmd_candidates(cfg: Config, db: Database, args: argparse.Namespace) -> int:
+    rows = db.list_detections(run_id=args.run_id, vet_status=args.verdict, limit=args.limit)
+    if not rows:
+        print("No matching detections yet.")
+        return 0
+    print(
+        f"{'ID':>4}  {'TIC':>10}  {'VERDICT':<15}  {'P(d)':>8}  {'DEPTH(ppm)':>10}  "
+        f"{'SNR':>6}  {'SDE':>5}  {'TLS':>5}  {'RP(Re)':>6}  {'SECS':>4}  FLAGS"
+    )
+    for r in rows:
+        secs = json.loads(r["sectors_json"]) if r.get("sectors_json") else []
+        extra = json.loads(r["vet_json"]) if r.get("vet_json") else {}
+        vet_info = extra.get("vetting") or {}
+        rp = vet_info.get("rp_earth")
+        rp_txt = f"{rp:.2f}" if rp is not None else "-"
+        tls_txt = f"{r['tls_sde']:.1f}" if r.get("tls_sde") is not None else "-"
+        flags = ", ".join((vet_info.get("hard_flags") or []) + (vet_info.get("soft_flags") or []))
+        print(
+            f"{r['id']:>4}  {r['tic']:>10}  {r['vet_status']:<15}  {r['period']:>8.4f}  "
+            f"{r['depth'] * 1e6:>10.0f}  {r['snr']:>6.1f}  {r['sde']:>5.1f}  "
+            f"{tls_txt:>5}  {rp_txt:>6}  {len(secs):>4}  {flags}"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rhexas",
@@ -302,6 +410,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_insp.add_argument("tic", type=int, help="TIC ID")
     p_insp.add_argument("--product", choices=("spoc", "qlp"), default=None)
     p_insp.set_defaults(handler=_cmd_inspect)
+
+    # search
+    p_srch = sub.add_parser("search", help="Run multi-sector BLS -> TLS transit search on archived targets")
+    p_srch.add_argument("--cohort", default=None, help="Filter archived targets by cohort (e.g. mdwarf, kdwarf)")
+    p_srch.add_argument("--tics", default=None, help="Comma/space-separated TIC IDs to search")
+    p_srch.add_argument("--tics-file", type=Path, default=None, help="File with TIC IDs to search")
+    p_srch.add_argument("--limit", type=int, default=None, help="Max targets to search")
+    p_srch.add_argument("--procs", type=int, default=None, help="Worker processes (default: auto)")
+    p_srch.add_argument("--prefer", choices=("spoc", "qlp"), default="spoc", help="Preferred product on overlapping sectors")
+    p_srch.add_argument("--name", default=None, help="Optional label for this search run")
+    p_srch.add_argument("--no-tls", action="store_true", help="Skip TLS refinement on BLS hits")
+    p_srch.add_argument("--auto-vet", action="store_true", help="Automatically run vetting after search completes")
+    p_srch.add_argument("--no-gaia", action="store_true", help="Skip Gaia DR3 query when --auto-vet is used")
+    p_srch.set_defaults(handler=_cmd_search)
+
+    # vet
+    p_vet = sub.add_parser("vet", help="Run automated vetting (TOI/CTOI/Confirmed + Gaia DR3 + EB/centroid checks)")
+    p_vet.add_argument("--run-id", type=int, default=None, help="Limit to a specific search run ID")
+    p_vet.add_argument("--all", action="store_true", help="Re-vet already vetted detections too")
+    p_vet.add_argument("--no-gaia", action="store_true", help="Skip online Gaia DR3 cone lookup")
+    p_vet.add_argument("--refresh-catalogs", action="store_true", help="Force refresh of TOI/CTOI/Confirmed catalogs")
+    p_vet.set_defaults(handler=_cmd_vet)
+
+    # candidates
+    p_cand = sub.add_parser("candidates", help="List detected transit candidates and vetting verdicts")
+    p_cand.add_argument("--run-id", type=int, default=None, help="Filter by search run ID")
+    p_cand.add_argument("--verdict", default=None, help="Filter by vet_status (candidate, ambiguous, likely_fp, known_confirmed, ...)")
+    p_cand.add_argument("--limit", type=int, default=25)
+    p_cand.set_defaults(handler=_cmd_candidates)
 
     return p
 

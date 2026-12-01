@@ -27,3 +27,41 @@ teff_min = 2500.0
 teff_max = 5300.0
 tmag_max = 13.5
 radius_max = 0.85
+
+[search]
+# Worker processes (0 = auto: cpu_count - 2, capped at 16)
+procs = 0
+# Per-sector Tukey biweight detrending window (days)
+detrend_window_days = 0.75
+# Binning for fast initial BLS screen (minutes; full cadence used for diagnostics & TLS)
+bin_minutes = 10.0
+min_points = 120
+outlier_sigma_upper = 4.0
+outlier_sigma_lower = 25.0
+# Multi-sector period search grid (days)
+period_min_days = 0.4
+period_max_days = 45.0
+n_periods = 40000
+durations_days = [0.03, 0.05, 0.08, 0.12, 0.18, 0.25]
+# BLS screening thresholds to trigger TLS refinement and save detection
+sde_min = 6.5
+snr_min = 7.0
+min_transits = 3
+max_depth = 0.08
+max_duration_fraction = 0.14
+# Run Transit Least Squares refinement automatically on passing hits
+enable_tls = true
+
+[vet]
+eb_depth_max = 0.03
+max_planet_rjup = 2.2
+odd_even_max_sigma = 3.0
+secondary_max_sigma = 3.0
+v_shape_max_ratio = 1.38
+tls_sde_min = 6.0
+centroid_max_sigma = 4.0
+centroid_max_px = 0.05
+crowdsap_min = 0.80
+gaia_radius_arcsec = 42.0
+gaia_ruwe_max = 1.4
+

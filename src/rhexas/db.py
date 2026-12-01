@@ -239,6 +239,55 @@ class Database:
         with self.connect() as conn:
             return [int(r["tic"]) for r in conn.execute(sql, params).fetchall()]
 
+    def list_archived_tics(
+        self,
+        *,
+        cohort: str | None = None,
+        limit: int | None = None,
+    ) -> list[int]:
+        """Return unique TICs that have at least one archived light curve on disk."""
+        if cohort:
+            sql = """
+                SELECT DISTINCT l.tic
+                FROM lightcurves l
+                JOIN targets t ON t.tic = l.tic
+                WHERE l.status = 'ok' AND t.cohort = ?
+                ORDER BY t.priority DESC, l.tic ASC
+            """
+            params: list[Any] = [cohort]
+        else:
+            sql = """
+                SELECT l.tic
+                FROM lightcurves l
+                LEFT JOIN targets t ON t.tic = l.tic
+                WHERE l.status = 'ok'
+                GROUP BY l.tic
+                ORDER BY COALESCE(MAX(t.priority), 0.0) DESC, l.tic ASC
+            """
+            params = []
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(int(limit))
+        with self.connect() as conn:
+            return [int(r["tic"]) for r in conn.execute(sql, params).fetchall()]
+
+    def get_targets_map(self, tics: Iterable[int]) -> dict[int, dict[str, Any]]:
+        tic_list = [int(t) for t in dict.fromkeys(tics)]
+        if not tic_list:
+            return {}
+        out: dict[int, dict[str, Any]] = {}
+        with self.connect() as conn:
+            for i in range(0, len(tic_list), 500):
+                chunk = tic_list[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"SELECT * FROM targets WHERE tic IN ({placeholders})",
+                    chunk,
+                ).fetchall()
+                for r in rows:
+                    out[int(r["tic"])] = dict(r)
+        return out
+
     # ---- Light curves ----
 
     def record_lightcurve(
@@ -390,6 +439,13 @@ class Database:
                 )
                 """
             ).fetchone()[0]
+            det_counts = {
+                str(r["vet_status"]): int(r["n"])
+                for r in conn.execute(
+                    "SELECT vet_status, COUNT(*) AS n FROM detections GROUP BY vet_status"
+                ).fetchall()
+            }
+            runs_total = conn.execute("SELECT COUNT(*) FROM search_runs").fetchone()[0]
 
         return {
             "targets_total": int(targets_total),
@@ -403,17 +459,136 @@ class Database:
             "bytes_archive": int(lc_summary["bytes_archive"] or 0),
             "bytes_raw_fits": int(lc_summary["bytes_raw_fits"] or 0),
             "by_product": by_product,
+            "search_runs": int(runs_total),
+            "detections_by_status": det_counts,
         }
 
-    # ---- Search runs (Phase 2 ready) ----
+    # ---- Search runs & detections ----
 
-    def create_search_run(self, name: str, pipeline_version: str, params: dict[str, Any]) -> int:
+    def create_search_run(
+        self,
+        name: str,
+        pipeline_version: str,
+        params: dict[str, Any],
+        *,
+        targets_total: int = 0,
+    ) -> int:
         with self.connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO search_runs (name, pipeline_version, params_json, started_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO search_runs (name, pipeline_version, params_json, targets_total, started_at)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (name, pipeline_version, json.dumps(params, sort_keys=True), utcnow_iso()),
+                (name, pipeline_version, json.dumps(params, sort_keys=True), int(targets_total), utcnow_iso()),
             )
             return int(cur.lastrowid)
+
+    def finish_search_run(self, run_id: int, *, status: str = "completed", targets_done: int = 0) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE search_runs
+                SET status = ?, targets_done = ?, finished_at = ?
+                WHERE id = ?
+                """,
+                (status, int(targets_done), utcnow_iso(), int(run_id)),
+            )
+
+    def insert_detection(self, *, run_id: int, cand: Any) -> int:
+        now = utcnow_iso()
+        extra_json = json.dumps(
+            {
+                "v_shape_ratio": cand.v_shape_ratio,
+                "centroid_shift_px": cand.centroid_shift_px,
+                "centroid_sigma": cand.centroid_sigma,
+                "crowdsap": cand.crowdsap,
+                "baseline_days": cand.baseline_days,
+                "n_points": cand.n_points,
+                "depth_err": cand.depth_err,
+                "tls_t0": cand.tls_t0,
+                "tls_duration": cand.tls_duration,
+                "tls_snr": cand.tls_snr,
+                "tls_odd_even": cand.tls_odd_even,
+            },
+            sort_keys=True,
+        )
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO detections (
+                    run_id, tic, sectors_json, product, period, t0, duration, depth,
+                    snr, sde, n_transits, tls_sde, tls_period, tls_depth,
+                    odd_even_sigma, secondary_sigma, vet_status, vet_json,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+                """,
+                (
+                    int(run_id),
+                    int(cand.tic),
+                    json.dumps(list(cand.sectors)),
+                    str(cand.product),
+                    float(cand.period),
+                    float(cand.t0),
+                    float(cand.duration),
+                    float(cand.depth),
+                    float(cand.snr),
+                    float(cand.sde),
+                    int(cand.n_transits),
+                    cand.tls_sde,
+                    cand.tls_period,
+                    cand.tls_depth,
+                    float(cand.odd_even_sigma),
+                    float(cand.secondary_sigma),
+                    extra_json,
+                    now,
+                    now,
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def list_detections(
+        self,
+        *,
+        run_id: int | None = None,
+        vet_status: str | None = None,
+        only_pending: bool = False,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM detections WHERE 1=1"
+        params: list[Any] = []
+        if run_id is not None:
+            sql += " AND run_id = ?"
+            params.append(int(run_id))
+        if only_pending:
+            sql += " AND vet_status = 'pending'"
+        elif vet_status:
+            sql += " AND vet_status = ?"
+            params.append(str(vet_status))
+        sql += " ORDER BY snr DESC, sde DESC, id DESC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(int(limit))
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def update_detection_vetting(self, *, detection_id: int, vet_status: str, vet_json: str) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE detections
+                SET vet_status = ?, vet_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (str(vet_status), vet_json, utcnow_iso(), int(detection_id)),
+            )
+
+    def set_user_verdict(self, *, detection_id: int, verdict: str, notes: str = "") -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE detections
+                SET user_verdict = ?, user_notes = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (str(verdict), str(notes), utcnow_iso(), int(detection_id)),
+            )

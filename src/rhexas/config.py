@@ -33,11 +33,48 @@ class TargetFilterConfig:
 
 
 @dataclass(frozen=True)
+class SearchConfig:
+    procs: int = 0
+    detrend_window_days: float = 0.75
+    bin_minutes: float = 10.0
+    min_points: int = 120
+    outlier_sigma_upper: float = 4.0
+    outlier_sigma_lower: float = 25.0
+    period_min_days: float = 0.4
+    period_max_days: float = 45.0
+    n_periods: int = 40000
+    durations_days: tuple[float, ...] = (0.03, 0.05, 0.08, 0.12, 0.18, 0.25)
+    sde_min: float = 6.5
+    snr_min: float = 7.0
+    min_transits: int = 3
+    max_depth: float = 0.08
+    max_duration_fraction: float = 0.14
+    enable_tls: bool = True
+
+
+@dataclass(frozen=True)
+class VetConfig:
+    eb_depth_max: float = 0.03
+    max_planet_rjup: float = 2.2
+    odd_even_max_sigma: float = 3.0
+    secondary_max_sigma: float = 3.0
+    v_shape_max_ratio: float = 1.38
+    tls_sde_min: float = 6.0
+    centroid_max_sigma: float = 4.0
+    centroid_max_px: float = 0.05
+    crowdsap_min: float = 0.80
+    gaia_radius_arcsec: float = 42.0
+    gaia_ruwe_max: float = 1.4
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     archive: ArchiveConfig = field(default_factory=ArchiveConfig)
     fetch: FetchConfig = field(default_factory=FetchConfig)
     targets: TargetFilterConfig = field(default_factory=TargetFilterConfig)
+    search: SearchConfig = field(default_factory=SearchConfig)
+    vet: VetConfig = field(default_factory=VetConfig)
 
     @property
     def data_dir(self) -> Path:
@@ -119,6 +156,8 @@ def load_config(config_path: Path | str | None = None) -> Config:
     arch_raw = raw.get("archive", {})
     fetch_raw = raw.get("fetch", {})
     tgt_raw = raw.get("targets", {})
+    srch_raw = raw.get("search", {})
+    vet_raw = raw.get("vet", {})
 
     data_dir_str = os.environ.get("RHEXAS_DATA_DIR") or str(arch_raw.get("data_dir", "data"))
     archive = ArchiveConfig(
@@ -145,4 +184,39 @@ def load_config(config_path: Path | str | None = None) -> Config:
         radius_max=float(tgt_raw.get("radius_max", 0.85)),
     )
 
-    return Config(root=root, archive=archive, fetch=fetch, targets=targets)
+    durs_raw = srch_raw.get("durations_days")
+    durations = tuple(float(x) for x in durs_raw) if durs_raw else SearchConfig.durations_days
+    search = SearchConfig(
+        procs=int(srch_raw.get("procs", 0)),
+        detrend_window_days=float(srch_raw.get("detrend_window_days", 0.75)),
+        bin_minutes=float(srch_raw.get("bin_minutes", 10.0)),
+        min_points=int(srch_raw.get("min_points", 120)),
+        outlier_sigma_upper=float(srch_raw.get("outlier_sigma_upper", 4.0)),
+        outlier_sigma_lower=float(srch_raw.get("outlier_sigma_lower", 25.0)),
+        period_min_days=float(srch_raw.get("period_min_days", 0.4)),
+        period_max_days=float(srch_raw.get("period_max_days", 45.0)),
+        n_periods=int(srch_raw.get("n_periods", 40000)),
+        durations_days=durations,
+        sde_min=float(srch_raw.get("sde_min", 6.5)),
+        snr_min=float(srch_raw.get("snr_min", 7.0)),
+        min_transits=int(srch_raw.get("min_transits", 3)),
+        max_depth=float(srch_raw.get("max_depth", 0.08)),
+        max_duration_fraction=float(srch_raw.get("max_duration_fraction", 0.14)),
+        enable_tls=bool(srch_raw.get("enable_tls", True)),
+    )
+
+    vet = VetConfig(
+        eb_depth_max=float(vet_raw.get("eb_depth_max", 0.03)),
+        max_planet_rjup=float(vet_raw.get("max_planet_rjup", 2.2)),
+        odd_even_max_sigma=float(vet_raw.get("odd_even_max_sigma", 3.0)),
+        secondary_max_sigma=float(vet_raw.get("secondary_max_sigma", 3.0)),
+        v_shape_max_ratio=float(vet_raw.get("v_shape_max_ratio", 1.38)),
+        tls_sde_min=float(vet_raw.get("tls_sde_min", 6.0)),
+        centroid_max_sigma=float(vet_raw.get("centroid_max_sigma", 4.0)),
+        centroid_max_px=float(vet_raw.get("centroid_max_px", 0.05)),
+        crowdsap_min=float(vet_raw.get("crowdsap_min", 0.80)),
+        gaia_radius_arcsec=float(vet_raw.get("gaia_radius_arcsec", 42.0)),
+        gaia_ruwe_max=float(vet_raw.get("gaia_ruwe_max", 1.4)),
+    )
+
+    return Config(root=root, archive=archive, fetch=fetch, targets=targets, search=search, vet=vet)
