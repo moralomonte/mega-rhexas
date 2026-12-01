@@ -284,7 +284,7 @@ const X=fx.map((p,i)=>(r.x0+(ft[i]-tmin)/(tmax-tmin||1)*(r.x1-r.x0))*(1-c)+p*c);
 const ser=[{x:X,y:fy,c:'#22d3ee',dots:true,r:2.4}];
 if(c>.75&&d.depth){const Dh=d.duration*12,dp=d.depth;ser.push({x:[r.x0,-Dh,-Dh,Dh,Dh,r.x1],y:[1,1,1-dp,1-dp,1,1],c:'#ffd166',lw:2.2,glow:10})}
 plot($('fdc'),ser,{x0:r.x0,x1:r.x1,y0:Math.min(r.y0,d.depth?1-d.depth*1.1:r.y0),y1:r.y1,yf:v=>v.toFixed(4)})}
-function drawLC(){if(LC)drawAnim(LC,1,prng(LC.raw[0],LC.raw[1]),{x0:LC.pgram[0][0],x1:LC.pgram[0].at(-1),y0:Math.min(...LC.pgram[1]),y1:Math.max(...LC.pgram[1])},(()=>{const bi=[];let b=0;LC.pgram[1].forEach((v,i)=>{if(v>LC.pgram[1][b])b=i;bi.push(b)});return bi})(),LC.fold?{fx:LC.fold[0],fy:LC.fold[1],ft:LC.fold[2]||LC.fold[0],r:prng(LC.fold[0],LC.fold[1]),tmin:0,tmax:1}:null)}
+function drawLC(){if(!LC||!LC.raw||!LC.pgram||!LC.raw[0]||!LC.pgram[0])return;drawAnim(LC,1,prng(LC.raw[0],LC.raw[1]),{x0:LC.pgram[0][0],x1:LC.pgram[0].at(-1),y0:Math.min(...LC.pgram[1]),y1:Math.max(...LC.pgram[1])},(()=>{const bi=[];let b=0;LC.pgram[1].forEach((v,i)=>{if(v>LC.pgram[1][b])b=i;bi.push(b)});return bi})(),LC.fold?{fx:LC.fold[0],fy:LC.fold[1],ft:LC.fold[2]||LC.fold[0],r:prng(LC.fold[0],LC.fold[1]),tmin:0,tmax:1}:null)}
 // console expand
 $('expand').onclick=e=>{const c=$('con');const on=c.classList.toggle('compact');e.target.textContent=on?'expand ▾':'collapse ▴';if(auto)c.scrollTop=1e9};
 // ===== verdicts =====
@@ -430,6 +430,7 @@ x.fillStyle='#fbbf24';const n=Math.floor(s[2].length*fr);for(let i=0;i<n;i++)x.f
 /* centroid */{const[x,w,h]=vcCanvas('vc_cen');const c=d.centroid;if(!c||!c[0]||!c[0].length){if(x)vcQuiet(x,w,h,VC_EMPTY)}else{const m=Math.max(3,...c[1].map(Math.abs),...c[2].map(Math.abs));const[sx,sy]=vcFrame(x,w,h,-H,H,-m,m,v=>v.toFixed(1)+'″');
 const a=sx(-D/2),b=sx(D/2);x.fillStyle='rgba(180,140,90,.18)';x.fillRect(a,10,b-a,h-30);if(sw>0){x.fillStyle='rgba(255,209,102,.18)';x.fillRect(a,10,(b-a)*sw,h-30)}
 vcLine(x,sx,sy,c[0],c[1],'#60a5fa',fr,1);vcLine(x,sx,sy,c[0],c[2],'#f472b6',fr,1);if(d.centroid_sigma!=null)$('vc_cen_s').textContent=Math.abs(+d.centroid_sigma).toFixed(2)+'σ';else if(d.centroid_shift_arcsec!=null)$('vc_cen_s').textContent=Math.abs(+d.centroid_shift_arcsec).toFixed(2)+'″'}}
+}
 setInterval(vcDraw,80);
 
 function onPnew(s){const cs=s.new_counts||{};const el=$('tab-candidates');if(el)el.textContent=cs.total?String(cs.total):'';const c=s.new_counts;if(!c)return;tw('p_new',c.total,v=>Math.round(v));tw('p_p',c.promising,v=>Math.round(v));tw('p_u',c.unchecked+(c.known_ctoi||0),v=>Math.round(v));tw('p_f',c.fp,v=>Math.round(v))}
