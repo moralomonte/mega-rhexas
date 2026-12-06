@@ -67,18 +67,12 @@
 
     function frame() {
       queued = false;
-      var g = ctx.createRadialGradient(canvas.width * 0.8, 0, 0, canvas.width * 0.8, 0, canvas.width);
-      g.addColorStop(0, "rgba(26,16,64,0.55)");
-      g.addColorStop(0.55, "rgba(7,8,24,0.15)");
-      g.addColorStop(1, "rgba(4,5,12,0)");
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
       for (var i = 0; i < dots.length; i++) {
         var star = dots[i];
         if (!reduce) star.a += star.s;
-        ctx.globalAlpha = 0.25 + 0.7 * Math.abs(Math.sin(star.a));
-        ctx.fillStyle = "#ffffff";
+        ctx.globalAlpha = 0.16 + 0.52 * Math.abs(Math.sin(star.a));
+        ctx.fillStyle = "#e6edf7";
         ctx.beginPath();
         ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
         ctx.fill();
@@ -131,7 +125,11 @@
       });
       var note = document.getElementById("download-note");
       if (note && installer && installer.name) {
-        note.textContent = "Latest GitHub Release installer: " + installer.name;
+        note.textContent = "The beta is invite-only for now. Latest GitHub Release installer: " + installer.name;
+      }
+      var openNote = document.getElementById("download-note-open");
+      if (openNote && installer && installer.name) {
+        openNote.textContent = "Signup is open · Latest release: " + installer.name;
       }
     }).catch(function () {
       /* The href already points at /releases/latest. */

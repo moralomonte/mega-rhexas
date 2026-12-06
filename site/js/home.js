@@ -1,7 +1,9 @@
-/* Home page counters, sector bars, and a short leaderboard preview. */
+/* Home page counters and compact sector matrix. */
 (function (root) {
   var MR = root.MR;
   var ARC = 2 * Math.PI * 50;
+  var sectorsExpanded = false;
+  var lastStats = null;
 
   function paintArc(id, startFrac, frac) {
     var node = document.getElementById(id);
@@ -41,36 +43,86 @@
     var host = document.getElementById("sectors");
     if (!host) return;
     host.replaceChildren();
+    var summaryEl = document.getElementById("sector-summary");
+    var toggleBtn = document.getElementById("sectors-toggle");
+
     if (!stats.sectors.length) {
       host.appendChild(MR.el("p", "empty", "No sectors in this feed yet."));
+      if (summaryEl) summaryEl.hidden = true;
+      if (toggleBtn) toggleBtn.hidden = true;
       return;
     }
-    stats.sectors.forEach(function (sector) {
-      var row = MR.el("div", "sector");
+
+    var complete = 0;
+    var active = 0;
+    var queued = 0;
+    stats.sectors.forEach(function (s) {
+      var total = s.total || (s.agreed + s.awaiting + s.progressing);
+      var pct = total ? Math.round((100 * s.agreed) / total) : 0;
+      if (total > 0 && pct >= 100) complete += 1;
+      else if (s.agreed > 0 || s.awaiting > 0 || s.progressing > 0) active += 1;
+      else queued += 1;
+    });
+
+    if (summaryEl) {
+      summaryEl.textContent = complete + " complete · " + active + " active · " + queued + " queued";
+      summaryEl.hidden = false;
+    }
+
+    var limit = 12;
+    var list = sectorsExpanded || stats.sectors.length <= limit
+      ? stats.sectors
+      : stats.sectors.slice(0, limit);
+
+    var grid = MR.el("div", "sectors-grid");
+    var once = stats.copiesRequired === 1;
+
+    list.forEach(function (sector) {
       var total = sector.total || (sector.agreed + sector.awaiting + sector.progressing);
-      var once = stats.copiesRequired === 1;
-      row.setAttribute(
+      var pct = total ? Math.min(100, Math.round((100 * sector.agreed) / total)) : 0;
+      var cls = "sector";
+      if (total > 0 && pct >= 100) cls += " is-complete";
+      else if (sector.agreed > 0 || sector.awaiting > 0 || sector.progressing > 0) cls += " is-active";
+
+      var card = MR.el("div", cls);
+      card.setAttribute(
         "aria-label",
         "Sector " + sector.sector + ": " + MR.fmt(sector.agreed) + " of " + MR.fmt(total) +
           (once ? " stars checked once" : " stars agreed")
       );
-      row.appendChild(MR.el("b", "", "Sector " + sector.sector));
+
+      var top = MR.el("div", "sector-top");
+      top.appendChild(MR.el("b", "", "SEC " + sector.sector));
+      top.appendChild(MR.el("span", "sector-pct", pct + "%"));
+      card.appendChild(top);
+
       var stack = MR.el("div", "stack");
       stack.setAttribute("aria-hidden", "true");
       bar(stack, "verified", sector.agreed, total);
       bar(stack, "submitted", sector.awaiting, total);
       bar(stack, "wip", sector.progressing, total);
-      row.appendChild(stack);
-      var note = MR.el(
-        "p",
-        "sector-note",
-        (stats.copiesRequired === 1
-          ? MR.fmt(sector.agreed) + " checked once · " + MR.fmt(sector.progressing) + " in progress"
-          : MR.fmt(sector.agreed) + " agreed · " + MR.fmt(sector.awaiting) + " awaiting a second check · " + MR.fmt(sector.progressing) + " in progress")
-      );
-      row.appendChild(note);
-      host.appendChild(row);
+      card.appendChild(stack);
+
+      var detail = once
+        ? MR.fmt(sector.agreed) + " / " + MR.fmt(total) + (sector.progressing ? " · " + MR.fmt(sector.progressing) + " wip" : "")
+        : MR.fmt(sector.agreed) + " / " + MR.fmt(total) + (sector.awaiting ? " · " + MR.fmt(sector.awaiting) + " wait" : "");
+      card.appendChild(MR.el("p", "sector-note", detail));
+      grid.appendChild(card);
     });
+
+    host.appendChild(grid);
+
+    if (toggleBtn) {
+      if (stats.sectors.length > limit) {
+        toggleBtn.hidden = false;
+        toggleBtn.textContent = sectorsExpanded
+          ? "Show fewer sectors"
+          : "Show all " + stats.sectors.length + " sectors";
+        toggleBtn.setAttribute("aria-expanded", sectorsExpanded ? "true" : "false");
+      } else {
+        toggleBtn.hidden = true;
+      }
+    }
   }
 
   function renderBoard(stats) {
@@ -86,7 +138,7 @@
     block.hidden = false;
     rows.forEach(function (row, index) {
       var item = MR.el("li", "board-row");
-      item.appendChild(MR.el("span", "rank", String(index + 1)));
+      item.appendChild(MR.el("span", "rank", "#" + String(index + 1)));
       var who = MR.el("span", "name");
       who.appendChild(MR.el("span", "", row.name));
       item.appendChild(who);
@@ -99,17 +151,25 @@
   }
 
   function render(stats, meta) {
+    lastStats = stats;
     if (meta.sample) MR.setFeedStatus("sample");
     else if (meta.stale) MR.setFeedStatus("stale");
     else MR.setFeedStatus("live");
 
     var once = stats.copiesRequired === 1;
+    var ringHeading = document.getElementById("ring-heading");
+    var ringSub = document.getElementById("ring-sub");
+    var ringTitle = document.getElementById("ringTitle");
     var labelAgreed = document.getElementById("label-agreed");
     var noteAgreed = document.getElementById("note-agreed");
     var labelAwait = document.getElementById("label-await");
     var noteAwait = document.getElementById("note-await");
     var legendOk = document.getElementById("legend-ok");
     var legendSub = document.getElementById("legend-sub");
+
+    if (ringHeading) ringHeading.textContent = once ? "Stars checked once" : "Agreed stars";
+    if (ringSub) ringSub.textContent = once ? "checked" : "agreed";
+    if (ringTitle) ringTitle.textContent = once ? "Share of stars checked once" : "Share of stars with two agreeing checks";
     if (labelAgreed) labelAgreed.textContent = once ? "Stars checked once" : "Stars agreed";
     if (noteAgreed) noteAgreed.textContent = once ? "One check" : "Two checks match";
     if (labelAwait) labelAwait.textContent = once ? "Uploaded, not checked yet" : "Awaiting a second check";
@@ -136,12 +196,12 @@
       line.textContent = once
         ? MR.fmt(stats.starsAgreed) + " of " + MR.fmt(total)
           + " stars checked once. "
-          + MR.fmt(stats.starsInProgress) + " are in progress. "
+          + MR.fmt(stats.starsInProgress) + " in progress. "
           + MR.fmt(stats.batchesAgreed) + " of " + MR.fmt(stats.batchesTotal) + " batches checked once."
         : MR.fmt(stats.starsAgreed) + " of " + MR.fmt(total)
           + " stars have two agreeing checks. "
-          + MR.fmt(stats.starsAwaiting) + " are waiting for a second person. "
-          + MR.fmt(stats.starsInProgress) + " are in progress. "
+          + MR.fmt(stats.starsAwaiting) + " waiting for a second person. "
+          + MR.fmt(stats.starsInProgress) + " in progress. "
           + MR.fmt(stats.batchesAgreed) + " of " + MR.fmt(stats.batchesTotal) + " batches agreed.";
     }
     var when = document.getElementById("feed-when");
@@ -159,11 +219,17 @@
       when.textContent = text;
     }
     renderSectors(stats);
-    renderBoard(stats);
   }
 
   function boot() {
     if (!document.getElementById("stat-grid")) return;
+    var toggleBtn = document.getElementById("sectors-toggle");
+    if (toggleBtn) {
+      toggleBtn.addEventListener("click", function () {
+        sectorsExpanded = !sectorsExpanded;
+        if (lastStats) renderSectors(lastStats);
+      });
+    }
     MR.watchStats(render);
   }
 

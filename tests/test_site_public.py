@@ -6,7 +6,6 @@ SITE = ROOT / "site"
 PAGES = [
     "index.html",
     "how-it-works.html",
-    "leaderboard.html",
     "signup.html",
     "login.html",
     "account.html",

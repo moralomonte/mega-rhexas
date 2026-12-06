@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#05060f">
+<meta name="theme-color" content="#07090d">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="Volunteers' computers search public NASA TESS star data for planets passing in front of their stars. Open beta, anyone can join. Candidates are unverified.">
 <meta property="og:title" content="Mega Rhexas">
@@ -30,17 +30,18 @@
 <a class="skip" href="#main">Skip to content</a>
 <canvas id="stars" aria-hidden="true"></canvas>
 <header class="site-header">
-  <a class="brand" href="/">
-    <img class="trisk spin" src="/img/triskelion.svg" width="42" height="42" alt="">
-    <span class="brand-name">Mega Rhexas<small>Having achieved something great</small></span>
-  </a>
-  <nav class="site-nav" aria-label="Primary">
-    <a href="/">Home</a>
-    <a href="/how-it-works">How it works</a>
-    <a href="/leaderboard">Leaderboard</a>
-    <a class="nav-join" href="/signup">Join</a>
-    <a href="/login" id="nav-session">Log in</a>
-  </nav>
+  <div class="header-inner">
+    <a class="brand" href="/">
+      <img class="trisk spin" src="/img/triskelion.svg" width="38" height="38" alt="">
+      <span class="brand-name">Mega Rhexas<small>Having achieved something great</small></span>
+    </a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="/">Home</a>
+      <a href="/how-it-works">How it works</a>
+      <a class="nav-join" href="/signup">Join</a>
+      <a href="/login" id="nav-session">Log in</a>
+    </nav>
+  </div>
 </header>
 <noscript><p class="noscript">Live counters need JavaScript. The rest of this page is readable without it.</p></noscript>
 <main id="main" tabindex="-1">
@@ -50,7 +51,7 @@
     </div>
     <section class="hero">
       <div>
-        <p class="kicker">Open beta</p>
+        <p class="kicker">Open beta · TESS citizen search</p>
         <h1>Help look for planets in public starlight.</h1>
         <p class="lede">Volunteers’ computers search public NASA TESS star data for planets passing in front of their stars. Yours can help. It downloads a few hundred stars, looks for a repeating dip, and sends back a tiny result. The big files stay on your computer until you clear them.</p>
         <div class="cta-row">
@@ -58,52 +59,68 @@
           <a class="btn btn-ghost js-download" id="download" href="https://github.com/moralomonte/mega-rhexas/releases/latest">Download</a>
         </div>
         <p class="fine" id="download-note" data-signup="invite">The beta is invite-only for now. You need an invite code to create an account. Download opens the latest GitHub Release.</p>
-        <p class="fine" data-signup="open" hidden>Signup is open. Create an account, then download the program. Download opens the latest GitHub Release.</p>
+        <p class="fine" id="download-note-open" data-signup="open" hidden>Signup is open. Create an account, then download the program. Download opens the latest GitHub Release.</p>
       </div>
       <figure class="hero-art">
-        <svg viewBox="0 0 640 460" role="img" aria-labelledby="heroTitle heroDesc">
+        <svg viewBox="0 0 640 430" role="img" aria-labelledby="heroTitle heroDesc">
           <title id="heroTitle">Illustration of a planet crossing a star</title>
-          <desc id="heroDesc">A glowing star with a small planet in front of it, and a brightness graph that dips and recovers. This is a drawing, not a real observation.</desc>
+          <desc id="heroDesc">A technical schematic showing a limb-darkened star, an orbiting planet crossing its disk, and a synchronized photometric brightness curve dipping during transit.</desc>
           <defs>
-            <radialGradient id="starcore" cx="35%" cy="32%" r="70%">
-              <stop offset="0" stop-color="#fff"/>
-              <stop offset=".22" stop-color="#ffe7a3"/>
-              <stop offset=".55" stop-color="#7c5cff"/>
-              <stop offset="1" stop-color="#140c33"/>
+            <radialGradient id="starcore" cx="38%" cy="35%" r="65%">
+              <stop offset="0" stop-color="#ffffff"/>
+              <stop offset=".35" stop-color="#fef3c7"/>
+              <stop offset=".72" stop-color="#f59e0b"/>
+              <stop offset="1" stop-color="#78350f"/>
+            </radialGradient>
+            <radialGradient id="starcorona" cx="50%" cy="50%" r="50%">
+              <stop offset="0" stop-color="rgba(254,243,199,0.22)"/>
+              <stop offset="0.55" stop-color="rgba(56,189,248,0.06)"/>
+              <stop offset="1" stop-color="rgba(7,9,13,0)"/>
             </radialGradient>
             <linearGradient id="curve" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#a5f3fc"/>
-              <stop offset=".45" stop-color="#c4b5fd"/>
-              <stop offset=".55" stop-color="#ffd166"/>
-              <stop offset="1" stop-color="#22d3ee"/>
+              <stop offset="0" stop-color="#94a3b8"/>
+              <stop offset=".35" stop-color="#38bdf8"/>
+              <stop offset=".50" stop-color="#f59e0b"/>
+              <stop offset=".65" stop-color="#38bdf8"/>
+              <stop offset="1" stop-color="#94a3b8"/>
             </linearGradient>
-            <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="10" result="b"/>
-              <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-            </filter>
           </defs>
-          <g opacity=".55" fill="#fff">
-            <circle cx="86" cy="54" r="1.2"/>
-            <circle cx="140" cy="38" r="1"/>
-            <circle cx="310" cy="48" r="1.3"/>
-            <circle cx="470" cy="36" r="1"/>
-            <circle cx="560" cy="70" r="1.2"/>
-            <circle cx="520" cy="120" r=".9"/>
+          <!-- Subtle optical reticle & coordinate crosshairs -->
+          <g stroke="rgba(255,255,255,0.06)" stroke-width="1">
+            <line x1="320" y1="12" x2="320" y2="236" stroke-dasharray="3 5"/>
+            <line x1="48" y1="126" x2="592" y2="126" stroke-dasharray="3 5"/>
+            <circle cx="320" cy="126" r="102" fill="none" stroke="rgba(255,255,255,0.05)"/>
           </g>
-          <circle cx="200" cy="156" r="108" fill="#7c5cff" opacity=".18" filter="url(#glow)"/>
-          <ellipse cx="200" cy="156" rx="132" ry="46" fill="none" stroke="rgba(165,243,252,.35)" stroke-width="1.25"/>
-          <circle cx="200" cy="156" r="64" fill="url(#starcore)" filter="url(#glow)"/>
+          <!-- Background pinpoint stars -->
+          <g fill="#e2e8f0" opacity="0.45">
+            <circle cx="88" cy="42" r="1"/>
+            <circle cx="152" cy="78" r="0.9"/>
+            <circle cx="512" cy="44" r="1.2"/>
+            <circle cx="566" cy="96" r="0.8"/>
+            <circle cx="110" cy="184" r="0.9"/>
+            <circle cx="534" cy="176" r="1"/>
+          </g>
+          <!-- Star corona & disk -->
+          <circle cx="320" cy="126" r="118" fill="url(#starcorona)"/>
+          <ellipse cx="320" cy="126" rx="164" ry="38" fill="none" stroke="rgba(56,189,248,0.38)" stroke-width="1.2"/>
+          <circle cx="320" cy="126" r="56" fill="url(#starcore)"/>
+          <!-- Transiting exoplanet silhouette -->
           <g class="planet">
-            <circle cx="200" cy="156" r="16" fill="#070814" stroke="#67e8f9" stroke-width="2.5"/>
-            <circle cx="194" cy="150" r="4" fill="#22d3ee" opacity=".8"/>
+            <circle cx="320" cy="126" r="13.5" fill="#07090d" stroke="#38bdf8" stroke-width="2"/>
+            <circle cx="315" cy="121" r="3" fill="#7dd3fc" opacity="0.65"/>
           </g>
+          <!-- Photometric light curve panel -->
           <g aria-hidden="true">
-            <line x1="48" y1="280" x2="600" y2="280" stroke="rgba(255,255,255,.08)"/>
-            <line x1="48" y1="314" x2="600" y2="314" stroke="rgba(255,255,255,.06)"/>
-            <line x1="48" y1="348" x2="600" y2="348" stroke="rgba(255,255,255,.06)"/>
-            <ellipse class="dip-glow" cx="348" cy="340" rx="42" ry="16" fill="#ffd166" opacity=".85"/>
-            <path fill="none" stroke="url(#curve)" stroke-width="3" stroke-linecap="round" d="M48 292 C90 286 120 300 156 292 C196 283 230 288 262 294 C300 302 322 332 348 346 C376 360 398 312 430 296 C470 276 520 288 592 290"/>
-            <rect class="plot-scan" x="0" y="268" width="2" height="92" fill="#ffd166"/>
+            <rect x="48" y="256" width="544" height="136" rx="6" fill="#07090d" stroke="rgba(255,255,255,0.09)"/>
+            <line x1="48" y1="286" x2="592" y2="286" stroke="rgba(255,255,255,0.06)"/>
+            <line x1="48" y1="322" x2="592" y2="322" stroke="rgba(255,255,255,0.05)" stroke-dasharray="3 4"/>
+            <line x1="48" y1="358" x2="592" y2="358" stroke="rgba(255,255,255,0.06)"/>
+            <text x="58" y="274" fill="#7c8798" font-size="10" font-family="ui-monospace, Consolas, monospace">1.000 FLUX</text>
+            <text x="58" y="378" fill="#7c8798" font-size="10" font-family="ui-monospace, Consolas, monospace">0.996</text>
+            <text x="518" y="274" fill="#7c8798" font-size="10" font-family="ui-monospace, Consolas, monospace">PHASE 0.0</text>
+            <ellipse class="dip-glow" cx="320" cy="356" rx="46" ry="14" fill="#f59e0b" opacity="0.35"/>
+            <path fill="none" stroke="url(#curve)" stroke-width="2.6" stroke-linecap="round" d="M62 292 L248 292 C268 292 276 346 292 354 L348 354 C364 346 372 292 392 292 L578 292"/>
+            <rect class="plot-scan" x="0" y="258" width="2" height="132" fill="#f59e0b"/>
           </g>
         </svg>
         <figcaption>Illustration, not a real star. A planet crosses, and the star’s brightness dips a tiny bit.</figcaption>
@@ -113,14 +130,15 @@
     <section class="section" aria-labelledby="live-heading">
       <div class="section-head">
         <div>
+          <p class="eyebrow">01 / Live telemetry</p>
           <h2 id="live-heading">The search right now</h2>
           <p class="note" id="feed-when"></p>
         </div>
         <p class="status-pill" role="status"><span class="dot" id="feed-dot"></span><span id="feed-label">Connecting…</span></p>
       </div>
       <div class="live-grid">
-        <div class="card">
-          <h3 class="eyebrow">Agreed stars</h3>
+        <div class="card ring-card">
+          <h3 class="eyebrow" id="ring-heading">Agreed stars</h3>
           <div class="ring-wrap">
             <svg class="ring" viewBox="0 0 120 120" role="img" aria-labelledby="ringTitle">
               <title id="ringTitle">Share of stars with two agreeing checks</title>
@@ -128,8 +146,8 @@
               <circle class="seg wip" id="arc-wip" cx="60" cy="60" r="50" stroke-dasharray="0 314.16"></circle>
               <circle class="seg submitted" id="arc-sub" cx="60" cy="60" r="50" stroke-dasharray="0 314.16"></circle>
               <circle class="seg verified" id="arc-ok" cx="60" cy="60" r="50" stroke-dasharray="0 314.16"></circle>
-              <text id="ring-pct" x="60" y="56" text-anchor="middle">–</text>
-              <text class="ring-sub" x="60" y="74" text-anchor="middle">agreed</text>
+              <text id="ring-pct" x="60" y="57" text-anchor="middle">–</text>
+              <text class="ring-sub" id="ring-sub" x="60" y="75" text-anchor="middle">agreed</text>
             </svg>
             <p class="progline" id="progline">Waiting for the public feed.</p>
           </div>
@@ -145,68 +163,69 @@
         </div>
       </div>
       <div class="card card-gap">
-        <h3 class="eyebrow">Sectors</h3>
-        <p class="note">TESS splits the sky into sectors. Each bar is that sector’s stars. A full bar is not a discovery. It means those stars have been checked.</p>
+        <div class="sectors-head">
+          <div>
+            <h3 class="eyebrow">TESS Sky Sectors</h3>
+            <p class="note">TESS splits the sky into sectors. Each bar is that sector’s stars. A full bar is not a discovery. It means those stars have been checked.</p>
+          </div>
+          <div class="sectors-meta">
+            <span class="sector-summary-pill" id="sector-summary" hidden></span>
+          </div>
+        </div>
         <div id="sectors"><p class="empty">Sector progress loads from the public stats feed.</p></div>
-        <ul class="legend">
-          <li><i class="swatch verified"></i><span id="legend-ok">Agreed</span></li>
-          <li><i class="swatch submitted"></i><span id="legend-sub">Awaiting a second check</span></li>
-          <li><i class="swatch wip"></i>In progress</li>
-        </ul>
+        <div class="sectors-footer">
+          <ul class="legend">
+            <li><i class="swatch verified"></i><span id="legend-ok">Agreed</span></li>
+            <li><i class="swatch submitted"></i><span id="legend-sub">Awaiting a second check</span></li>
+            <li><i class="swatch wip"></i>In progress</li>
+          </ul>
+          <button class="btn btn-ghost btn-small" id="sectors-toggle" type="button" hidden>Show all sectors</button>
+        </div>
       </div>
     </section>
 
     <section class="section" aria-labelledby="facts-heading">
+      <p class="eyebrow">02 / Methodology</p>
       <h2 id="facts-heading">What this is</h2>
       <div class="facts">
         <article class="card fact">
           <svg viewBox="0 0 72 72" aria-hidden="true">
-            <circle cx="36" cy="30" r="16" fill="#ffd166"/>
-            <circle cx="48" cy="30" r="6" fill="#05060f"/>
-            <path d="M8 58h56" stroke="#22d3ee" stroke-width="2" fill="none"/>
-            <path d="M8 54c10 0 14 2 22 2s12-8 20-8 8 6 14 6" stroke="#a5f3fc" stroke-width="2" fill="none"/>
+            <circle cx="36" cy="28" r="15" fill="#f59e0b"/>
+            <circle cx="46" cy="28" r="5.5" fill="#07090d" stroke="#38bdf8" stroke-width="1.5"/>
+            <path d="M8 58h56" stroke="rgba(255,255,255,0.18)" stroke-width="1.5" fill="none"/>
+            <path d="M8 52h18c4 0 6 8 10 8s6-8 10-8h18" stroke="#38bdf8" stroke-width="2" fill="none" stroke-linecap="round"/>
           </svg>
           <h3>A tiny dip</h3>
           <p>When a planet passes in front of its star, the star dims a tiny bit. That is a transit.</p>
-          <a href="/how-it-works#transit">How a transit works</a>
+          <a href="/how-it-works#transit">How a transit works →</a>
         </article>
         <article class="card fact">
           <svg viewBox="0 0 72 72" aria-hidden="true">
-            <circle cx="18" cy="24" r="7" fill="none" stroke="#a5f3fc" stroke-width="2"/>
-            <path d="M8 48c2-10 8-14 10-14s8 4 10 14" fill="none" stroke="#a5f3fc" stroke-width="2"/>
-            <circle cx="54" cy="24" r="7" fill="none" stroke="#c4b5fd" stroke-width="2"/>
-            <path d="M44 48c2-10 8-14 10-14s8 4 10 14" fill="none" stroke="#c4b5fd" stroke-width="2"/>
-            <rect x="28" y="28" width="16" height="16" rx="4" fill="none" stroke="#ffd166" stroke-width="2"/>
+            <circle cx="18" cy="24" r="6.5" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+            <path d="M9 47c2-9 7-13 9-13s7 4 9 13" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+            <circle cx="54" cy="24" r="6.5" fill="none" stroke="#b8c0cc" stroke-width="1.8"/>
+            <path d="M45 47c2-9 7-13 9-13s7 4 9 13" fill="none" stroke="#b8c0cc" stroke-width="1.8"/>
+            <rect x="28" y="28" width="16" height="16" rx="3" fill="none" stroke="#34d399" stroke-width="1.8"/>
           </svg>
           <h3 data-copies="2">Two checks</h3>
           <p data-copies="2">Two different people search each batch. It counts when they see the same dip.</p>
-          <a data-copies="2" href="/how-it-works#two-checks">Why two people</a>
+          <a data-copies="2" href="/how-it-works#two-checks">Why two people →</a>
           <h3 data-copies="1" hidden>Checked once</h3>
           <p data-copies="1" hidden>One person checks each batch for now. The two-person check will return as more people join.</p>
-          <a data-copies="1" hidden href="/how-it-works#two-checks">Why one check</a>
+          <a data-copies="1" hidden href="/how-it-works#two-checks">Why one check →</a>
         </article>
         <article class="card fact">
           <svg viewBox="0 0 72 72" aria-hidden="true">
-            <rect x="16" y="14" width="40" height="44" rx="6" fill="none" stroke="#c4b5fd" stroke-width="2"/>
-            <path d="M26 32h20M26 42h12" stroke="#22d3ee" stroke-width="2"/>
-            <circle cx="50" cy="48" r="10" fill="#05060f" stroke="#ffd166" stroke-width="2"/>
-            <path d="M46 48h8M50 44v8" stroke="#ffd166" stroke-width="2"/>
+            <rect x="16" y="14" width="38" height="44" rx="5" fill="none" stroke="#b8c0cc" stroke-width="1.8"/>
+            <path d="M25 30h20M25 40h12" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="50" cy="48" r="10" fill="#07090d" stroke="#f59e0b" stroke-width="1.8"/>
+            <path d="M46 48h8M50 44v8" stroke="#f59e0b" stroke-width="1.8"/>
           </svg>
           <h3>Unverified</h3>
           <p>A candidate stays unverified until astronomers confirm it. This site does not announce a discovery.</p>
-          <a href="/how-it-works#candidates">What happens next</a>
+          <a href="/how-it-works#candidates">What happens next →</a>
         </article>
       </div>
-    </section>
-
-    <section class="section" id="home-board-block" hidden aria-labelledby="preview-heading">
-      <div class="section-head">
-        <h2 id="preview-heading">Leaderboard</h2>
-        <a href="/leaderboard">Full list</a>
-      </div>
-      <p class="note" data-copies="2">Names are account display names. The order is stars both checks agreed on. Candidates are unverified.</p>
-      <p class="note" data-copies="1" hidden>Names are account display names. The order is stars checked once. Candidates are unverified. The two-person check will return as more people join.</p>
-      <ol class="board" id="home-board"></ol>
     </section>
 
     <section class="section">
@@ -225,23 +244,26 @@
   </div>
 </main>
 <footer class="site-footer">
-  <div class="footer-grid">
-    <div class="footer-brand">
-      <img class="trisk spin" src="/img/triskelion.svg" width="36" height="36" alt="">
-      <p>Volunteers’ computers search public NASA TESS star data for planets passing in front of their stars.</p>
+  <div class="footer-inner">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <img class="trisk spin" src="/img/triskelion.svg" width="32" height="32" alt="">
+        <p>Volunteers’ computers search public NASA TESS star data for planets passing in front of their stars.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="/how-it-works">How it works</a>
+        <a href="/signup">Join the search</a>
+        <a href="/link-device">Link a device</a>
+        <a href="https://github.com/moralomonte/mega-rhexas">Source code</a>
+      </nav>
     </div>
-    <nav class="footer-nav" aria-label="Footer">
-      <a href="/how-it-works">How it works</a>
-      <a href="/leaderboard">Leaderboard</a>
-      <a href="/signup">Join the search</a>
-      <a href="/link-device">Link a device</a>
-      <a href="https://github.com/moralomonte/mega-rhexas">Source code</a>
-    </nav>
+    <div class="footer-meta">
+      <p>Mega Rhexas reads public NASA TESS data. It is not part of NASA, and NASA has not endorsed it.</p>
+      <p>Candidates are unverified until astronomers confirm them. This site does not announce a discovery.</p>
+      <p data-signup="invite">The beta is invite-only for now.</p>
+      <p data-signup="open" hidden>Signup is open. An account does not need an invite code.</p>
+    </div>
   </div>
-  <p>Mega Rhexas reads public NASA TESS data. It is not part of NASA, and NASA has not endorsed it.</p>
-  <p>Candidates are unverified until astronomers confirm them. This site does not announce a discovery.</p>
-  <p data-signup="invite">The beta is invite-only for now.</p>
-  <p data-signup="open" hidden>Signup is open. An account does not need an invite code.</p>
 </footer>
 <script src="/js/common.js" defer></script>
 <script src="/js/stats.js" defer></script>

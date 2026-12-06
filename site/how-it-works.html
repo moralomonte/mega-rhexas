@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#05060f">
+<meta name="theme-color" content="#07090d">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="A plain-language tour of Mega Rhexas: transits, what your computer does, two checks, unverified candidates, pace, and privacy.">
 <meta property="og:title" content="How it works · Mega Rhexas">
@@ -30,17 +30,18 @@
 <a class="skip" href="#main">Skip to content</a>
 <canvas id="stars" aria-hidden="true"></canvas>
 <header class="site-header">
-  <a class="brand" href="/">
-    <img class="trisk spin" src="/img/triskelion.svg" width="42" height="42" alt="">
-    <span class="brand-name">Mega Rhexas<small>Having achieved something great</small></span>
-  </a>
-  <nav class="site-nav" aria-label="Primary">
-    <a href="/">Home</a>
-    <a href="/how-it-works">How it works</a>
-    <a href="/leaderboard">Leaderboard</a>
-    <a class="nav-join" href="/signup">Join</a>
-    <a href="/login" id="nav-session">Log in</a>
-  </nav>
+  <div class="header-inner">
+    <a class="brand" href="/">
+      <img class="trisk spin" src="/img/triskelion.svg" width="38" height="38" alt="">
+      <span class="brand-name">Mega Rhexas<small>Having achieved something great</small></span>
+    </a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="/">Home</a>
+      <a href="/how-it-works">How it works</a>
+      <a class="nav-join" href="/signup">Join</a>
+      <a href="/login" id="nav-session">Log in</a>
+    </nav>
+  </div>
 </header>
 <main id="main" tabindex="-1">
   <div class="wrap">
@@ -71,13 +72,13 @@
         </div>
         <figure class="illus card">
           <svg viewBox="0 0 360 240" aria-hidden="true">
-            <circle cx="120" cy="92" r="46" fill="#ffd166"/>
-            <circle cx="120" cy="92" r="70" fill="none" stroke="rgba(165,243,252,.45)"/>
+            <circle cx="120" cy="92" r="46" fill="#f59e0b"/>
+            <circle cx="120" cy="92" r="70" fill="none" stroke="rgba(56,189,248,.45)"/>
             <g class="planet">
-              <circle cx="120" cy="92" r="12" fill="#070814" stroke="#67e8f9" stroke-width="2"/>
+              <circle cx="120" cy="92" r="12" fill="#07090d" stroke="#38bdf8" stroke-width="2"/>
             </g>
-            <path d="M24 190 C70 186 90 188 120 190 C150 194 160 210 180 214 C200 218 214 196 240 190 C280 182 310 188 340 190" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/>
-            <ellipse class="dip-glow" cx="180" cy="210" rx="18" ry="8" fill="#ffd166"/>
+            <path d="M24 190 C70 186 90 188 120 190 C150 194 160 210 180 214 C200 218 214 196 240 190 C280 182 310 188 340 190" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+            <ellipse class="dip-glow" cx="180" cy="210" rx="18" ry="8" fill="#f59e0b"/>
           </svg>
           <figcaption>Illustration, not a real star. The brightness dips, then comes back.</figcaption>
         </figure>
@@ -184,12 +185,12 @@
         </div>
         <figure class="illus card">
           <svg viewBox="0 0 360 220" aria-hidden="true">
-            <rect x="28" y="40" width="168" height="132" rx="18" fill="rgba(124,92,255,.1)" stroke="#c4b5fd" stroke-width="2"/>
-            <circle cx="78" cy="96" r="22" fill="#ffd166"/>
-            <circle cx="78" cy="96" r="34" fill="none" stroke="rgba(255,209,102,.45)"/>
-            <path d="M114 84 h64 M114 104 h44" stroke="#22d3ee" stroke-width="2" stroke-linecap="round"/>
-            <rect x="114" y="124" width="68" height="26" rx="13" fill="rgba(255,209,102,.16)" stroke="#ffd166"/>
-            <text x="148" y="142" text-anchor="middle" fill="#ffd166" font-size="12" font-family="Segoe UI, system-ui, sans-serif">unverified</text>
+            <rect x="28" y="40" width="168" height="132" rx="10" fill="rgba(56,189,248,.06)" stroke="#b8c0cc" stroke-width="1.8"/>
+            <circle cx="78" cy="96" r="22" fill="#f59e0b"/>
+            <circle cx="78" cy="96" r="34" fill="none" stroke="rgba(245,158,11,.4)"/>
+            <path d="M114 84 h64 M114 104 h44" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>
+            <rect x="114" y="124" width="68" height="26" rx="6" fill="rgba(245,158,11,.14)" stroke="#f59e0b"/>
+            <text x="148" y="142" text-anchor="middle" fill="#f59e0b" font-size="11" font-family="ui-monospace, Consolas, monospace">unverified</text>
             <path d="M208 106 h36" stroke="#9aa3c7" stroke-width="2"/>
             <path d="M236 98 l12 8 -12 8" fill="none" stroke="#9aa3c7" stroke-width="2"/>
             <path d="M270 156 v-36" stroke="#a5f3fc" stroke-width="2"/>
@@ -225,7 +226,7 @@
         <li>
           <svg viewBox="0 0 160 84" aria-hidden="true">
             <rect x="40" y="18" width="18" height="52" rx="9" fill="rgba(255,255,255,.08)" stroke="#9aa3c7"/>
-            <rect x="40" y="22" width="18" height="48" rx="9" fill="#c4b5fd"/>
+            <rect x="40" y="22" width="18" height="48" rx="9" fill="#f59e0b"/>
           </svg>
           <h3>Realtime</h3>
           <p>No extra wait. The pictures update as this computer finishes each star, and only as fast as those updates arrive.</p>
@@ -240,7 +241,7 @@
           <h2>Privacy</h2>
           <p>The big star files stay on your computer until they are deleted. They are not uploaded.</p>
           <p>The server receives the small result: the dip measurements for that batch. It does not receive your photos, documents, or other files.</p>
-          <p>The leaderboard shows the display name you pick. It does not show your email.</p>
+          <p>Your account display name is what you pick. Your email stays private.</p>
           <p data-copies="2">Credit is a count of stars that two people agreed on.</p>
           <p data-copies="1" hidden>Credit is a count of stars checked once. The two-person check will return as more people join.</p>
           <p data-signup="invite">The beta is invite-only for now.</p>
@@ -273,9 +274,6 @@
       <p data-signup="open" hidden>No. Signup is open. Create an account with an email and a password, then link your computer.</p>
       <h3>Is a candidate a confirmed planet?</h3>
       <p>No. Every candidate here is unverified until astronomers confirm it. This site does not announce a discovery.</p>
-      <h3>What does the leaderboard count?</h3>
-      <p data-copies="2">Stars that two different people agreed on, under the display name you pick. It does not show your email.</p>
-      <p data-copies="1" hidden>Stars checked once, under the display name you pick. It does not show your email. The two-person check will return as more people join.</p>
     </section>
 
     <section class="section" id="technical-details">
@@ -302,23 +300,26 @@
   </div>
 </main>
 <footer class="site-footer">
-  <div class="footer-grid">
-    <div class="footer-brand">
-      <img class="trisk spin" src="/img/triskelion.svg" width="36" height="36" alt="">
-      <p>Volunteers’ computers search public NASA TESS star data for planets passing in front of their stars.</p>
+  <div class="footer-inner">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <img class="trisk spin" src="/img/triskelion.svg" width="32" height="32" alt="">
+        <p>Volunteers’ computers search public NASA TESS star data for planets passing in front of their stars.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="/how-it-works">How it works</a>
+        <a href="/signup">Join the search</a>
+        <a href="/link-device">Link a device</a>
+        <a href="https://github.com/moralomonte/mega-rhexas">Source code</a>
+      </nav>
     </div>
-    <nav class="footer-nav" aria-label="Footer">
-      <a href="/how-it-works">How it works</a>
-      <a href="/leaderboard">Leaderboard</a>
-      <a href="/signup">Join the search</a>
-      <a href="/link-device">Link a device</a>
-      <a href="https://github.com/moralomonte/mega-rhexas">Source code</a>
-    </nav>
+    <div class="footer-meta">
+      <p>Mega Rhexas reads public NASA TESS data. It is not part of NASA, and NASA has not endorsed it.</p>
+      <p>Candidates are unverified until astronomers confirm them. This site does not announce a discovery.</p>
+      <p data-signup="invite">The beta is invite-only for now.</p>
+      <p data-signup="open" hidden>Signup is open. An account does not need an invite code.</p>
+    </div>
   </div>
-  <p>Mega Rhexas reads public NASA TESS data. It is not part of NASA, and NASA has not endorsed it.</p>
-  <p>Candidates are unverified until astronomers confirm them. This site does not announce a discovery.</p>
-  <p data-signup="invite">The beta is invite-only for now.</p>
-  <p data-signup="open" hidden>Signup is open. An account does not need an invite code.</p>
 </footer>
 <script src="/js/common.js" defer></script>
 </body>
