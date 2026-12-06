@@ -69,7 +69,7 @@
       summaryEl.hidden = false;
     }
 
-    var limit = 12;
+    var limit = 10;
     var list = sectorsExpanded || stats.sectors.length <= limit
       ? stats.sectors
       : stats.sectors.slice(0, limit);
